@@ -1,0 +1,170 @@
+/**
+ * 訪客風險危害告知系統 - SYNC 同步邏輯
+ * 負責 Sheet 與 Firestore 之間的資料轉換與上下行雙向同步
+ */
+
+function publishToFirestore() {
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  
+  // 1. 處理 Config (純 JSON)
+  const configData = ss.getSheetByName(SHEET_NAMES.CONFIG).getDataRange().getValues();
+  const configPayload = {};
+  for (let i = 1; i < configData.length; i++) {
+    const key = configData[i][0];
+    const value = configData[i][1];
+    if (!key) continue;
+    configPayload[key] = value;
+  }
+  
+  // 2. 處理 Schema (純 JSON)
+  const schemaData = ss.getSheetByName(SHEET_NAMES.SCHEMA).getDataRange().getValues();
+  const questions = [];
+  for (let i = 1; i < schemaData.length; i++) {
+    const fieldId = schemaData[i][0];
+    if (!fieldId) continue;
+    questions.push({
+      id: fieldId,
+      label: schemaData[i][1],
+      type: schemaData[i][2],
+      required: schemaData[i][3],
+      options: schemaData[i][4]
+    });
+  }
+
+  // 3. 處理 I18N (純 JSON)
+  const i18nSheet = ss.getSheetByName(SHEET_NAMES.I18N);
+  const i18nPayload = { supported_languages: [] };
+  if (i18nSheet) {
+    const lastRow = i18nSheet.getLastRow();
+    const lastCol = i18nSheet.getLastColumn();
+
+    if (lastRow >= 3 && lastCol >= 2) {
+      const langData = i18nSheet.getRange(1, 1, lastRow, lastCol).getValues();
+      const dicts = {};
+
+      for (let c = 1; c < lastCol; c++) {
+        const code = String(langData[1][c]).trim();
+        const label = String(langData[2][c]).trim();
+        if (code) {
+          i18nPayload.supported_languages.push({ code: code, label: label });
+          dicts[code] = {};
+        }
+      }
+
+      for (let r = 3; r < lastRow; r++) { 
+        const originalText = String(langData[r][0]).trim();
+        if (!originalText) continue;
+        for (let c = 1; c < lastCol; c++) {
+          const code = String(langData[1][c]).trim();
+          if (!code) continue;
+          const translatedText = String(langData[r][c]).trim();
+          dicts[code][originalText] = translatedText || originalText;
+        }
+      }
+
+      for (const [code, dict] of Object.entries(dicts)) {
+        i18nPayload[`dict_${code}`] = JSON.stringify(dict);
+      }
+    }
+  }
+
+  // 4. 打包為單一 JSON Payload 發佈
+  const fullPayload = {
+    config: configPayload,
+    schema: { questions: questions },
+    i18n: i18nPayload
+  };
+
+  // [修改] 填寫您實際的 Pages 網址 + /api/form
+  const WORKER_URL = 'https://tahoxdsafty.pages.dev/api/form'; 
+  const SECRET_KEY = 'MySuperSecretKey123!'; // 這個密鑰必須跟 functions/api/form.js 裡面的一致
+
+  const options = {
+    method: 'POST',
+    headers: { 'Authorization': `Bearer ${SECRET_KEY}` },
+    contentType: 'application/json',
+    payload: JSON.stringify(fullPayload),
+    muteHttpExceptions: true
+  };
+
+  const response = UrlFetchApp.fetch(WORKER_URL, options);
+  if (response.getResponseCode() !== 200) {
+    throw new Error(`發佈至 Cloudflare 失敗: ${response.getContentText()}`);
+  }
+}
+
+function syncSubmissionsFromFirestore() {
+  const response = callFirestore('submissions', 'GET');
+  
+  if (!response.documents || response.documents.length === 0) {
+    return 0;
+  }
+  
+  const sheet = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(SHEET_NAMES.SUBMISSIONS);
+  const rows = [];
+  
+  for (const doc of response.documents) {
+    const fields = doc.fields || {};
+    const docNameParts = doc.name.split('/');
+    const docId = docNameParts[docNameParts.length - 1];
+    const createTime = new Date(doc.createTime).toLocaleString('zh-TW', { timeZone: 'Asia/Taipei' });
+    
+    rows.push([
+      createTime,
+      docId,
+      _fromFirestoreValue(fields.submitterEmail),
+      _fromFirestoreValue(fields.name),
+      _fromFirestoreValue(fields.company),
+      _fromFirestoreValue(fields.role),
+      _fromFirestoreValue(fields.visit_date),
+      _fromFirestoreValue(fields.risk_awareness),
+      _fromFirestoreValue(fields.safety_rules),
+      _fromFirestoreValue(fields.emergency_info),
+      _fromFirestoreValue(fields.agreement)
+    ]);
+  }
+  
+  if (rows.length > 0) {
+    sheet.getRange(sheet.getLastRow() + 1, 1, rows.length, rows[0].length).setValues(rows);
+  }
+  
+  for (const doc of response.documents) {
+    const relativePath = doc.name.split('databases/(default)/documents/')[1];
+    callFirestore(relativePath, 'DELETE');
+  }
+  
+  return rows.length;
+}
+
+function _toFirestoreValue(val) {
+  if (val === null || val === '') return { nullValue: null };
+  if (typeof val === 'boolean' || val === 'TRUE' || val === 'FALSE') {
+    return { booleanValue: val === true || val === 'TRUE' };
+  }
+  if (!isNaN(val) && typeof val !== 'string') return { doubleValue: Number(val) };
+  return { stringValue: String(val) };
+}
+
+function _fromFirestoreValue(valObj) {
+  if (!valObj) return '';
+  
+  let rawValue = '';
+  if ('stringValue' in valObj) rawValue = valObj.stringValue;
+  else if ('booleanValue' in valObj) rawValue = valObj.booleanValue;
+  else if ('integerValue' in valObj) rawValue = valObj.integerValue;
+  else if ('doubleValue' in valObj) rawValue = valObj.doubleValue;
+  else if ('timestampValue' in valObj) rawValue = valObj.timestampValue;
+  else if ('arrayValue' in valObj) {
+    rawValue = (valObj.arrayValue.values || []).map(_fromFirestoreValue).join(', ');
+  } else {
+    rawValue = JSON.stringify(valObj);
+  }
+  
+  // [新增安全防護] 試算表公式注入防護 (CSV/Formula Injection)
+  // 阻擋惡意訪客輸入以 =、+、-、@ 開頭的文字，強迫轉為純文字
+  if (typeof rawValue === 'string' && /^[=\+\-@]/.test(rawValue.trim())) {
+    rawValue = "'" + rawValue;
+  }
+  
+  return rawValue;
+}
