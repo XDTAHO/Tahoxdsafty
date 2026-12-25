@@ -1,0 +1,155 @@
+{
+  "確認提交": {
+    "en": "Submit",
+    "zh-CN": "确认提交",
+    "fr": "Envoyer",
+    "ja": "送信する",
+    "ko": "제출하기",
+    "de": "Absenden",
+    "vi": "Gửi"
+  },
+  "提交成功！": {
+    "en": "Submission successful!",
+    "zh-CN": "提交成功！",
+    "fr": "Envoi réussi !",
+    "ja": "送信しました！",
+    "ko": "제출되었습니다!",
+    "de": "Erfolgreich übermittelt!",
+    "vi": "Gửi thành công!"
+  },
+  "填寫下一份": {
+    "en": "Fill in another form",
+    "zh-CN": "填写下一份",
+    "fr": "Remplir un autre formulaire",
+    "ja": "続けて次の人が入力する",
+    "ko": "다른 사람 작성하기",
+    "de": "Weiteres Formular ausfüllen",
+    "vi": "Điền biểu mẫu khác"
+  },
+  "正在儲存中...": {
+    "en": "Submitting...",
+    "zh-CN": "正在提交...",
+    "fr": "Envoi en cours...",
+    "ja": "送信中...",
+    "ko": "제출 중...",
+    "de": "Wird übermittelt...",
+    "vi": "Đang gửi..."
+  },
+  "寫入失敗：": {
+    "en": "Submission failed: ",
+    "zh-CN": "提交失败：",
+    "fr": "Échec de l’envoi : ",
+    "ja": "送信に失敗しました：",
+    "ko": "제출 실패: ",
+    "de": "Übermittlung fehlgeschlagen: ",
+    "vi": "Gửi thất bại: "
+  },
+  "您尚有必填欄位未完成，請檢查帶有 * 記號的項目！": {
+    "en": "Some required fields are incomplete. Please check the items marked with *.",
+    "zh-CN": "还有必填项未完成，请检查带有 * 标记的项目！",
+    "fr": "Certains champs obligatoires ne sont pas remplis. Veuillez vérifier les éléments marqués d’un *.",
+    "ja": "未入力の必須項目があります。* の付いた項目をご確認ください。",
+    "ko": "필수 항목이 완료되지 않았습니다. * 표시된 항목을 확인해 주세요.",
+    "de": "Einige Pflichtfelder sind noch nicht ausgefüllt. Bitte prüfen Sie die mit * markierten Felder.",
+    "vi": "Còn mục bắt buộc chưa hoàn thành. Vui lòng kiểm tra các mục có dấu *."
+  },
+  "電子郵件格式不正確，請檢查！": {
+    "en": "The email address is not valid. Please check it.",
+    "zh-CN": "电子邮件格式不正确，请检查！",
+    "fr": "L’adresse e-mail n’est pas valide. Veuillez la vérifier.",
+    "ja": "メールアドレスの形式が正しくありません。ご確認ください。",
+    "ko": "이메일 형식이 올바르지 않습니다. 확인해 주세요.",
+    "de": "Die E-Mail-Adresse ist ungültig. Bitte prüfen Sie sie.",
+    "vi": "Địa chỉ email không hợp lệ. Vui lòng kiểm tra lại."
+  },
+  "目前網路連線不穩或已斷線，請確認網路狀態後再提交！": {
+    "en": "You appear to be offline. Please check your connection and submit again.",
+    "zh-CN": "当前网络不稳定或已断开，请检查网络后再提交！",
+    "fr": "Vous semblez être hors ligne. Vérifiez votre connexion, puis envoyez à nouveau.",
+    "ja": "ネットワークに接続できません。接続を確認してからもう一度送信してください。",
+    "ko": "네트워크에 연결되어 있지 않습니다. 연결을 확인한 후 다시 제출해 주세요.",
+    "de": "Sie sind offenbar offline. Bitte prüfen Sie die Verbindung und senden Sie erneut.",
+    "vi": "Bạn đang mất kết nối mạng. Vui lòng kiểm tra mạng rồi gửi lại."
+  },
+  "網路不穩，資料還沒送出。請不要關閉這個頁面，連線恢復後會自動送出。": {
+    "en": "Not sent yet: the network is unstable. Please keep this page open. Your form will be sent automatically when the connection returns.",
+    "zh-CN": "网络不稳定，资料尚未提交。请不要关闭此页面，恢复连接后会自动提交。",
+    "fr": "Pas encore envoyé : le réseau est instable. Gardez cette page ouverte. Le formulaire sera envoyé automatiquement dès le retour de la connexion.",
+    "ja": "ネットワークが不安定なため、まだ送信されていません。このページを閉じないでください。接続が回復すると自動的に送信されます。",
+    "ko": "네트워크가 불안정하여 아직 제출되지 않았습니다. 이 페이지를 닫지 마세요. 연결되면 자동으로 제출됩니다.",
+    "de": "Noch nicht gesendet: Das Netzwerk ist instabil. Bitte lassen Sie diese Seite geöffnet. Das Formular wird automatisch gesendet, sobald die Verbindung wieder besteht.",
+    "vi": "Chưa gửi được vì mạng không ổn định. Vui lòng không đóng trang này. Biểu mẫu sẽ tự động được gửi khi có kết nối trở lại."
+  },
+  "您提交的太頻繁了！為保護系統，請稍候 30 秒再試。": {
+    "en": "Please wait 30 seconds before submitting again.",
+    "zh-CN": "提交过于频繁，请等待 30 秒后再试。",
+    "fr": "Veuillez patienter 30 secondes avant d’envoyer à nouveau.",
+    "ja": "続けて送信する場合は、30秒待ってからお試しください。",
+    "ko": "다시 제출하려면 30초 후에 시도해 주세요.",
+    "de": "Bitte warten Sie 30 Sekunden, bevor Sie erneut senden.",
+    "vi": "Vui lòng đợi 30 giây trước khi gửi lại."
+  },
+  "驗證沒有通過，請重新整理頁面後再試一次。": {
+    "en": "Verification failed. Please refresh the page and try again.",
+    "zh-CN": "验证未通过，请刷新页面后重试。",
+    "fr": "La vérification a échoué. Actualisez la page et réessayez.",
+    "ja": "認証できませんでした。ページを再読み込みしてもう一度お試しください。",
+    "ko": "인증에 실패했습니다. 페이지를 새로고침한 후 다시 시도해 주세요.",
+    "de": "Die Überprüfung ist fehlgeschlagen. Bitte laden Sie die Seite neu und versuchen Sie es erneut.",
+    "vi": "Xác minh không thành công. Vui lòng tải lại trang và thử lại."
+  },
+  "表單內容已更新，請重新整理頁面後再填寫一次。": {
+    "en": "This form has been updated. Please refresh the page and fill it in again.",
+    "zh-CN": "表单内容已更新，请刷新页面后重新填写。",
+    "fr": "Ce formulaire a été mis à jour. Actualisez la page et remplissez-le à nouveau.",
+    "ja": "フォームの内容が更新されました。ページを再読み込みして、もう一度入力してください。",
+    "ko": "양식이 업데이트되었습니다. 페이지를 새로고침한 후 다시 작성해 주세요.",
+    "de": "Das Formular wurde aktualisiert. Bitte laden Sie die Seite neu und füllen Sie es erneut aus.",
+    "vi": "Biểu mẫu đã được cập nhật. Vui lòng tải lại trang và điền lại."
+  },
+  "表單已關閉，無法送出。": {
+    "en": "This form is closed and can no longer be submitted.",
+    "zh-CN": "表单已关闭，无法提交。",
+    "fr": "Ce formulaire est fermé et ne peut plus être envoyé.",
+    "ja": "フォームの受付は終了しているため、送信できません。",
+    "ko": "양식이 마감되어 제출할 수 없습니다.",
+    "de": "Das Formular ist geschlossen und kann nicht mehr gesendet werden.",
+    "vi": "Biểu mẫu đã đóng, không thể gửi."
+  },
+  "姓名": {
+    "en": "Name",
+    "zh-CN": "姓名",
+    "fr": "Nom",
+    "ja": "名前",
+    "ko": "이름",
+    "de": "Name",
+    "vi": "Tên"
+  },
+  "填寫時間": {
+    "en": "Submitted at",
+    "zh-CN": "填写时间",
+    "fr": "Date et heure",
+    "ja": "送信日時",
+    "ko": "제출 시간",
+    "de": "Übermittelt am",
+    "vi": "Thời gian gửi"
+  },
+  "紀錄編號": {
+    "en": "Record number",
+    "zh-CN": "记录编号",
+    "fr": "Numéro d’enregistrement",
+    "ja": "受付番号",
+    "ko": "접수 번호",
+    "de": "Vorgangsnummer",
+    "vi": "Mã số biểu mẫu"
+  },
+  "可截圖保存此畫面，供現場人員確認。": {
+    "en": "Take a screenshot of this page to show to on-site staff if needed.",
+    "zh-CN": "可截图保存此画面，供现场人员确认。",
+    "fr": "Faites une capture d’écran de cette page pour la présenter au personnel sur place si nécessaire.",
+    "ja": "必要に応じて現場の担当者に提示できるよう、この画面をスクリーンショットで保存してください。",
+    "ko": "필요할 때 현장 담당자에게 보여줄 수 있도록 이 화면을 캡처해 두세요.",
+    "de": "Machen Sie einen Screenshot dieser Seite, um ihn bei Bedarf dem Personal vor Ort zu zeigen.",
+    "vi": "Hãy chụp màn hình trang này để xuất trình cho nhân viên tại chỗ khi cần."
+  }
+}
