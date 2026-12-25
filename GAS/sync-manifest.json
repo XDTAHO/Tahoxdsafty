@@ -1,6 +1,6 @@
 {
-  "version": "R05",
-  "notes": "新選單：發佈前先檢查並確認、系統狀態、開放／關閉表單；「設定」只公開必要項目。",
+  "version": "R06",
+  "notes": "記錄填寫語言與表單版本、保留每次發佈的內容、回覆時間可以排序、系統狀態顯示送出檢查。",
   "files": [
     { "name": "MAIN", "path": "GAS/MAIN.gs" },
     { "name": "SETUP", "path": "GAS/SETUP.gs" },

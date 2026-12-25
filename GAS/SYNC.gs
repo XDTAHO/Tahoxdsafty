@@ -16,6 +16,13 @@ const WORKER_URL = 'https://tahoxdsafty.pages.dev/api/form';
 // 「設定」工作表只有這幾項會公開到線上表單，其他列不會發佈
 const PUBLIC_CONFIG_KEYS = ['FORM_TITLE', 'FORM_SUBTITLE', 'SUCCESS_MSG', 'IS_ACTIVE'];
 const QUESTION_TYPES = ['text', 'email', 'date', 'radio', 'checkbox'];
+const MAX_QUESTIONS = 35;
+
+// 系統使用的欄位，不能當作題目的欄位 ID
+const RESERVED_IDS = ['createdAt', 'submitterEmail', 'lang', 'form_version'];
+
+// 每次發佈的完整內容都留在這個工作表，日後可以查某一筆回覆當時看到的題目與翻譯
+const PUBLISH_LOG_SHEET = '發佈紀錄';
 
 /**
  * 讀取試算表，產生要發佈的內容（只讀取，不發佈）
@@ -87,12 +94,12 @@ function checkFormContent(content, live) {
 
   if (!config.FORM_TITLE) errors.push('「設定」沒有 FORM_TITLE（表單標題）。');
   if (questions.length === 0) errors.push('「題目及選項」沒有任何題目。');
-  if (questions.length > 40) errors.push(`題目有 ${questions.length} 題，最多 40 題。`);
+  if (questions.length > MAX_QUESTIONS) errors.push(`題目有 ${questions.length} 題，最多 ${MAX_QUESTIONS} 題。`);
 
   const seen = new Set();
   questions.forEach(q => {
     const name = `題目「${q.label || q.id}」`;
-    if (!/^[A-Za-z][A-Za-z0-9_]*$/.test(q.id) || ['createdAt', 'submitterEmail'].includes(q.id)) errors.push(`${name}的欄位 ID「${q.id}」不能使用。請用英文字母開頭，只含英文、數字和底線。`);
+    if (!/^[A-Za-z][A-Za-z0-9_]*$/.test(q.id) || RESERVED_IDS.includes(q.id)) errors.push(`${name}的欄位 ID「${q.id}」不能使用。請用英文字母開頭，只含英文、數字和底線。`);
     if (seen.has(q.id)) errors.push(`欄位 ID「${q.id}」重複，答案會互相覆蓋。`);
     seen.add(q.id);
     if (!q.label) errors.push(`欄位 ID「${q.id}」沒有題目文字。`);
@@ -135,6 +142,39 @@ function fetchLiveForm() {
   return live;
 }
 
+/** 線上內容是否和試算表相同（不比較版本編號） */
+function isSameContent(live, payload) {
+  const text = data => JSON.stringify([data.config, data.schema, data.i18n]);
+  return text(live) === text(payload);
+}
+
+/** 給內容一個新的版本編號並發佈；回傳版本編號 */
+function publishNewVersion(payload) {
+  const version = Utilities.formatDate(new Date(), 'Asia/Taipei', "'V'yyyyMMdd-HHmmss");
+  publishForm({ version: version, config: payload.config, schema: payload.schema, i18n: payload.i18n });
+  return version;
+}
+
+/** 把發佈的內容寫入「發佈紀錄」工作表 */
+function logPublish(version, payload) {
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  let sheet = ss.getSheetByName(PUBLISH_LOG_SHEET);
+  if (!sheet) {
+    const active = ss.getActiveSheet();
+    sheet = ss.insertSheet(PUBLISH_LOG_SHEET, ss.getNumSheets());
+    ss.setActiveSheet(active); // 新增工作表後回到原本的畫面
+    _setupSheetHeaders(sheet, ['表單版本', '標題', '題目', '語言', '完整內容（系統用）']);
+  }
+  const questions = payload.schema.questions.map((q, i) => `${i + 1}. ${q.label}${q.options ? `【${q.options}】` : ''}`).join('\n');
+  const languages = payload.i18n.supported_languages.map(l => l.label).join('、');
+  // 一格最多 5 萬字，太長時分成好幾格
+  const row = [version, payload.config.FORM_TITLE, questions, languages, ...JSON.stringify(payload).match(/[\s\S]{1,45000}/g)];
+  const missingColumns = row.length - sheet.getMaxColumns();
+  if (missingColumns > 0) sheet.insertColumnsAfter(sheet.getMaxColumns(), missingColumns);
+  const range = sheet.getRange(sheet.getLastRow() + 1, 1, 1, row.length).setValues([row]);
+  range.setWrapStrategy(SpreadsheetApp.WrapStrategy.CLIP);
+}
+
 /** 把內容發佈到線上表單，並記下時間 */
 function publishForm(payload) {
   const props = PropertiesService.getScriptProperties();
@@ -171,7 +211,7 @@ function setFormOpen(isOpen) {
   const config = {};
   PUBLIC_CONFIG_KEYS.forEach(key => { if (key in live.config) config[key] = live.config[key]; });
   config.IS_ACTIVE = isOpen;
-  publishForm({ config: config, schema: live.schema, i18n: live.i18n });
+  publishForm({ version: live.version, config: config, schema: live.schema, i18n: live.i18n });
 
   // 試算表的設定一起改，下次發佈才不會又變回來
   const sheet = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(SHEET_NAMES.CONFIG);
@@ -194,6 +234,7 @@ function syncSubmissionsFromFirestore(event) {
     const lastRow = sheet.getLastRow();
     const importedIds = new Set(lastRow > 0 ? sheet.getRange(1, 2, lastRow, 1).getValues().map(r => String(r[0])) : []);
     let importedCount = 0;
+    _convertTextTimes(sheet);
 
     while (Date.now() - startTime < IMPORT_MAX_MS) {
       const response = callFirestore(`submissions?pageSize=${IMPORT_BATCH_SIZE}`, 'GET');
@@ -241,13 +282,15 @@ function _appendSubmissions(sheet, docs) {
   const fixedIds = ['name', 'company', 'role', 'visit_date', 'risk_awareness', 'safety_rules', 'emergency_info', 'agreement'];
   const knownIds = new Set([...fixedIds, 'submitterEmail', 'createdAt']);
 
-  const labels = new Map(); // 新增的題目：欄位 ID -> 題目
+  // 欄位 ID -> 標題：系統記錄的語言與版本，以及新增的題目
+  const labels = new Map([['lang', '填寫語言'], ['form_version', '表單版本']]);
   const schemaData = sheet.getParent().getSheetByName(SHEET_NAMES.SCHEMA).getDataRange().getValues();
   for (let i = 1; i < schemaData.length; i++) {
     const id = String(schemaData[i][0]).trim();
     if (id && !knownIds.has(id)) labels.set(id, String(schemaData[i][1]).trim());
   }
 
+  docs = docs.slice().sort((a, b) => new Date(a.createTime) - new Date(b.createTime)); // 依填寫時間排序
   const startRow = sheet.getLastRow() + 1;
   const extraColumns = new Map(); // 欄位 ID -> 這一批的值
 
@@ -269,7 +312,7 @@ function _appendSubmissions(sheet, docs) {
     }
 
     return [
-      new Date(doc.createTime).toLocaleString('zh-TW', { timeZone: 'Asia/Taipei' }),
+      new Date(doc.createTime),
       _submissionId(doc),
       _fromFirestoreValue(fields.submitterEmail),
       ...fixedIds.map(id => _fromFirestoreValue(fields[id]))
@@ -282,6 +325,22 @@ function _appendSubmissions(sheet, docs) {
     sheet.getRange(startRow, col, values.length, 1).setValues(values);
   }
   sheet.getRange(startRow, 1, rows.length, rows[0].length).setValues(rows);
+  sheet.getRange(startRow, 1, rows.length, 1).setNumberFormat(TIME_FORMAT);
+}
+
+const TIME_FORMAT = 'yyyy/mm/dd hh:mm:ss';
+
+/** 舊資料的時間是文字（例如「2026/12/25 下午1:17:01」），不能排序；改成真正的日期時間，內容不變 */
+function _convertTextTimes(sheet) {
+  const lastRow = sheet.getLastRow();
+  if (lastRow < 2) return;
+  sheet.getRange(2, 1, lastRow - 1, 1).getValues().forEach(([value], index) => {
+    const m = typeof value === 'string' && /^(\d{4})\/(\d{1,2})\/(\d{1,2}) ?(上午|下午) ?(\d{1,2}):(\d{2}):(\d{2})$/.exec(value.trim());
+    if (!m) return;
+    const hour = Number(m[5]) % 12 + (m[4] === '下午' ? 12 : 0);
+    const time = new Date(Date.UTC(m[1], m[2] - 1, m[3], hour - 8, m[6], m[7])); // 台灣時間 = UTC+8
+    sheet.getRange(index + 2, 1).setValue(time).setNumberFormat(TIME_FORMAT);
+  });
 }
 
 /** 找標題結尾是「(欄位 ID)」的欄；沒有就在最右邊新增 */
