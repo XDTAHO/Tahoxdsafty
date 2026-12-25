@@ -1,0 +1,614 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>新店廠風險危害告知系統</title>
+  
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+  
+  <style>
+    .input-focus-effect:focus {
+      background-color: white;
+      border-color: #1d4ed8;
+      box-shadow: 0 0 0 4px rgba(29, 78, 216, 0.1);
+    }
+    .custom-input { 
+      position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px;
+      overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border-width: 0;
+    }
+    .custom-input:checked + .custom-label-blue {
+      border-color: #2563eb !important; background-color: #dbeafe !important;
+      box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.1) !important;
+    }
+    .custom-input:checked + .custom-label-blue .text-desc { color: #1e3a8a !important; }
+    .custom-input:checked + .custom-label-blue .icon-unchecked { display: none !important; }
+    .custom-input:checked + .custom-label-blue .icon-checked { display: inline-block !important; }
+    .custom-input:checked + .custom-label-amber {
+      border-color: #d97706 !important; background-color: #fef3c7 !important;
+      box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.1) !important;
+    }
+    .custom-input:checked + .custom-label-amber .text-desc { color: #78350f !important; }
+    .custom-input:checked + .custom-label-amber .icon-unchecked { display: none !important; }
+    .custom-input:checked + .custom-label-amber .icon-checked { display: inline-block !important; }
+    .custom-input:checked + .custom-label-emerald {
+      border-color: #059669 !important; background-color: #059669 !important;
+      box-shadow: 0 10px 15px -3px rgba(5, 150, 105, 0.4) !important;
+    }
+    .custom-input:checked + .custom-label-emerald .text-desc { color: #ffffff !important; }
+    .custom-input:checked + .custom-label-emerald .icon-unchecked { display: none !important; }
+    .custom-input:checked + .custom-label-emerald .icon-checked { display: inline-block !important; }
+  </style>
+  <link rel="stylesheet" href="/tailwind.css">
+</head>
+<!-- 【修復 2】將 min-h-screen 改為 min-h-[100dvh]，完美解決 iOS Safari 底部被遮擋的問題 -->
+<body class="bg-slate-200 min-h-[100dvh] p-2 md:p-8 text-slate-800 relative">
+
+  <div class="max-w-4xl mx-auto" id="mainAppWrapper">
+    <!-- 整個表單的容器 -->
+    <div id="formContainer">
+      
+      <!-- 表單頭部 -->
+      <div class="bg-white rounded-t-2xl md:rounded-t-3xl border-b-8 border-blue-800 shadow-2xl overflow-hidden">
+        <div class="bg-gradient-to-r from-blue-800 to-blue-600 p-6 md:p-10 text-white text-center">
+          <div class="flex items-center justify-center space-x-2 md:space-x-3 mb-2 md:mb-4">
+            <i class="fas fa-user-shield text-3xl md:text-4xl"></i>
+            <h1 id="mainTitle" class="text-2xl md:text-4xl font-black tracking-tight">載入中...</h1>
+          </div>
+          <h2 id="subTitle" class="text-xs md:text-xl font-bold opacity-90 uppercase tracking-widest">Loading...</h2>
+        </div>
+      </div>
+
+      <!-- 載入中動畫 -->
+      <div id="loadingOverlay" class="bg-white p-16 md:p-20 rounded-b-2xl md:rounded-b-3xl shadow-2xl flex flex-col items-center justify-center space-y-6">
+        <i class="fas fa-spinner fa-spin text-5xl md:text-6xl text-blue-800"></i>
+        <p class="text-blue-800 font-bold text-base md:text-xl tracking-widest">正在從雲端載入表單配置...</p>
+      </div>
+
+      <form id="safetyForm" class="bg-slate-50 p-4 md:p-10 rounded-b-2xl md:rounded-b-3xl shadow-2xl space-y-6 md:space-y-8 hidden" novalidate>
+        
+        <div id="langSwitcher" class="grid grid-cols-4 md:flex md:flex-wrap gap-1.5 md:gap-2 pb-2 md:pb-3 border-b-2 border-slate-200"></div>
+
+        <div id="dynamicFields" class="space-y-6 md:space-y-8"></div>
+
+        <p id="submitNotice" role="alert" class="hidden bg-amber-50 border-2 border-amber-400 text-amber-900 font-bold rounded-xl p-4 text-sm md:text-lg text-center leading-relaxed"></p>
+
+        <div id="turnstileBox" class="flex justify-center"></div>
+
+        <button type="submit" id="submitBtn" class="w-full bg-blue-800 hover:bg-black text-white font-black py-4 md:py-6 rounded-xl md:rounded-3xl shadow-lg md:shadow-2xl text-lg md:text-2xl transition-all flex justify-center items-center">
+          <span id="submitBtnText">確認提交</span>
+        </button>
+      </form>
+    </div>
+
+    <!-- 送出成功畫面 -->
+    <div id="successMsg" class="hidden bg-white p-12 md:p-20 rounded-2xl md:rounded-3xl shadow-2xl text-center space-y-4 md:space-y-6">
+      <div class="w-24 h-24 md:w-32 md:h-32 bg-emerald-100 rounded-full flex items-center justify-center mx-auto text-4xl md:text-6xl text-emerald-600">
+        <i class="fas fa-check-double"></i>
+      </div>
+      <h2 id="successTitle" class="text-2xl md:text-4xl font-black text-slate-800">提交成功！</h2>
+      <p id="successText" class="text-sm md:text-base text-slate-500 font-bold uppercase tracking-wide">Submission Successful</p>
+      <dl id="receipt" class="max-w-md mx-auto text-left bg-emerald-50 border-2 border-emerald-300 rounded-xl p-4 md:p-6 space-y-2 md:space-y-3">
+        <div id="receiptNameRow"><dt id="receiptNameLabel" class="text-xs md:text-sm text-slate-500 font-bold"></dt><dd id="receiptName" class="text-xl md:text-2xl font-black text-slate-800 break-words"></dd></div>
+        <div><dt id="receiptTimeLabel" class="text-xs md:text-sm text-slate-500 font-bold"></dt><dd id="receiptTime" class="text-xl md:text-2xl font-black text-slate-800"></dd></div>
+        <div><dt id="receiptIdLabel" class="text-xs md:text-sm text-slate-500 font-bold"></dt><dd id="receiptId" class="text-base md:text-lg font-bold text-slate-800"></dd></div>
+      </dl>
+      <p id="receiptHint" class="text-sm md:text-base text-slate-600 font-bold"></p>
+      <button type="button" id="resetBtn" class="bg-blue-800 hover:bg-blue-900 text-white font-black py-3 md:py-4 px-8 md:px-12 rounded-xl md:rounded-2xl shadow-lg transition-all active:scale-95 text-sm md:text-base mt-2">
+        <span id="resetBtnText">填寫下一份</span>
+      </button>
+    </div>
+  </div>
+
+  <!-- 核心邏輯 -->
+  <script type="module">
+    const form = document.getElementById('safetyForm');
+    const submitBtn = document.getElementById('submitBtn');
+
+    let schemaQuestions = [];
+    let configDataCache = {};
+    let currentLang = 'zh-TW'; 
+    let supportedLangs = [{code: 'zh-TW', label: '繁體中文'}]; 
+    let i18nDicts = {}; 
+    let uiText = {}; // 網頁本身文字的翻譯（ui-text.json），隨網站一起更新，不用等試算表發佈
+    let isSubmitting = false;
+    let isWaitingForNetwork = false;
+    let formVersion = '';
+    let turnstileSiteKey = '';
+
+    const saveFormData = () => {
+      const formData = new FormData(form);
+      const data = {};
+      schemaQuestions.forEach(q => {
+        if (q.type === 'checkbox') {
+          data[q.id] = formData.getAll(q.id);
+        } else {
+          data[q.id] = formData.get(q.id) || "";
+        }
+      });
+      sessionStorage.setItem('visitorFormData', JSON.stringify(data));
+    };
+
+    const restoreFormData = () => {
+      const saved = sessionStorage.getItem('visitorFormData');
+      if (!saved) return;
+      try {
+        const data = JSON.parse(saved);
+        schemaQuestions.forEach(q => {
+           if (data[q.id] !== undefined && data[q.id] !== null) {
+             const elements = form.elements[q.id];
+             if (!elements) return;
+             if (q.type === 'checkbox' || q.type === 'radio') {
+               const elList = elements.length !== undefined && !elements.tagName ? elements : [elements];
+               for (let i = 0; i < elList.length; i++) {
+                 if (q.type === 'checkbox') {
+                   elList[i].checked = Array.isArray(data[q.id]) && data[q.id].includes(elList[i].value);
+                 } else if (q.type === 'radio') {
+                   elList[i].checked = (elList[i].value === data[q.id]);
+                 }
+               }
+             } else {
+               elements.value = data[q.id];
+             }
+           }
+        });
+      } catch(e) { console.error('還原資料失敗:', e); }
+    };
+
+    form.addEventListener('input', saveFormData);
+    form.addEventListener('change', saveFormData);
+
+    const t = (text) => {
+      if (currentLang === 'zh-TW') return text;
+      const key = String(text).trim();
+      return uiText[key]?.[currentLang] || i18nDicts[currentLang]?.[key] || text;
+    };
+
+    // 放進網頁前先轉換特殊符號，題目或選項有引號、& 時才能正常顯示
+    const esc = (text) => String(text).replace(/[&<>"']/g, (m) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[m]));
+
+    // 依手機語言選擇預設語言；沒有對應的語言時用英文
+    function detectLang() {
+      const codes = supportedLangs.map(l => l.code);
+      const chosen = sessionStorage.getItem('visitorLang');
+      if (codes.includes(chosen)) return chosen;
+      for (const lang of (navigator.languages || [navigator.language || ''])) {
+        if (/^zh/i.test(lang)) {
+          if (/hans|cn|sg/i.test(lang) && codes.includes('zh-CN')) return 'zh-CN';
+          return 'zh-TW';
+        }
+        const match = codes.find(c => c.toLowerCase() === lang.toLowerCase()) || codes.find(c => c.split('-')[0].toLowerCase() === lang.split('-')[0].toLowerCase());
+        if (match) return match;
+      }
+      return codes.includes('en') ? 'en' : 'zh-TW';
+    }
+
+    function renderLangSwitcher() {
+      const container = document.getElementById('langSwitcher');
+      container.innerHTML = '';
+      
+      supportedLangs.forEach(lang => {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.innerText = lang.label;
+        if (currentLang === lang.code) {
+          btn.className = 'px-1 md:px-5 py-1.5 md:py-2 bg-blue-600 text-white font-bold rounded-md md:rounded-xl shadow-md transition-all text-[11px] md:text-sm flex items-center justify-center leading-tight tracking-tighter md:tracking-normal';
+        } else {
+          btn.className = 'px-1 md:px-5 py-1.5 md:py-2 bg-white text-slate-600 hover:bg-blue-50 hover:text-blue-600 font-bold rounded-md md:rounded-xl transition-all border border-slate-200 text-[11px] md:text-sm shadow-sm flex items-center justify-center leading-tight tracking-tighter md:tracking-normal';
+        }
+        btn.onclick = () => {
+          saveFormData(); 
+          currentLang = lang.code;
+          sessionStorage.setItem('visitorLang', currentLang);
+          renderLangSwitcher(); 
+          updateStaticUI();     
+          renderDynamicForm(schemaQuestions); 
+          restoreFormData(); 
+        };
+        container.appendChild(btn);
+      });
+    }
+
+    // 送出按鈕與下方提示
+    function updateSubmitUI() {
+      submitBtn.disabled = isSubmitting;
+      document.getElementById('submitBtnText').innerHTML = isSubmitting
+        ? '<i class="fas fa-spinner fa-spin mr-2 md:mr-3"></i>' + esc(t('正在儲存中...'))
+        : esc(t('確認提交'));
+      const notice = document.getElementById('submitNotice');
+      notice.innerText = t('網路不穩，資料還沒送出。請不要關閉這個頁面，連線恢復後會自動送出。');
+      notice.classList.toggle('hidden', !isWaitingForNetwork);
+    }
+
+    function updateStaticUI() {
+      document.documentElement.lang = currentLang;
+      document.getElementById('mainTitle').innerText = t(configDataCache.FORM_TITLE || '訪客風險危害告知');
+      document.getElementById('subTitle').innerText = t(configDataCache.FORM_SUBTITLE || 'Visitor Safety and Hazard Notification');
+      document.getElementById('successText').innerText = t(configDataCache.SUCCESS_MSG || 'Submission Successful');
+      updateSubmitUI();
+      
+      document.getElementById('successTitle').innerText = t('提交成功！');
+      document.getElementById('resetBtnText').innerText = t('填寫下一份');
+      document.getElementById('receiptNameLabel').innerText = t('姓名');
+      document.getElementById('receiptTimeLabel').innerText = t('填寫時間');
+      document.getElementById('receiptIdLabel').innerText = t('紀錄編號');
+      document.getElementById('receiptHint').innerText = t('可截圖保存此畫面，供現場人員確認。');
+    }
+
+    const WORKER_URL = '/api/form'; 
+
+    window.addEventListener('DOMContentLoaded', async () => {
+      try {
+        const uiTextLoading = fetch('/ui-text.json').then(r => r.json()).catch(() => ({}));
+        const response = await fetch(WORKER_URL);
+        if (!response.ok) throw new Error("無法取得設定");
+        const data = await response.json();
+        uiText = await uiTextLoading;
+        formVersion = data.version || '';
+        turnstileSiteKey = response.headers.get('X-Turnstile-Site-Key') || '';
+
+        configDataCache = data.config || {};
+        schemaQuestions = data.schema?.questions || [];
+        const i18nData = data.i18n || {};
+        
+        if (i18nData.supported_languages) {
+          i18nData.supported_languages.forEach(lang => {
+             if(lang.code !== 'zh-TW') supportedLangs.push(lang);
+          });
+        }
+        Object.keys(i18nData).forEach(key => {
+          if (key.startsWith('dict_')) {
+            const code = key.replace('dict_', '');
+            try { i18nDicts[code] = JSON.parse(i18nData[key]); } catch(e) {}
+          }
+        });
+
+        if (configDataCache.IS_ACTIVE === false || String(configDataCache.IS_ACTIVE).toUpperCase() === 'FALSE') {
+          document.getElementById('loadingOverlay').innerHTML = `<p class="text-red-600 font-black text-xl md:text-2xl">表單目前尚未開放填寫 (Form is currently closed)</p>`;
+          return; 
+        }
+
+        currentLang = detectLang();
+        renderLangSwitcher();
+        updateStaticUI();
+        renderDynamicForm(schemaQuestions);
+        restoreFormData();
+
+        document.getElementById('loadingOverlay').classList.add('hidden');
+        document.getElementById('safetyForm').classList.remove('hidden');
+        startTurnstile();
+        fetch('/api/submit').catch(() => {}); // 讓伺服器先登入資料庫，送出時少等一次
+
+      } catch (error) {
+        console.error("初始化錯誤:", error);
+        document.getElementById('loadingOverlay').innerHTML = `<p class="text-red-600 font-bold text-lg md:text-xl">載入失敗，請檢查網路後重新整理。<br>Failed to load. Please check your connection and refresh.</p>`;
+      }
+    });
+
+    function renderDynamicForm(questions) {
+      const container = document.getElementById('dynamicFields');
+      container.innerHTML = '';
+      
+      questions.forEach(q => {
+        const isRequired = q.required === true || String(q.required).toUpperCase() === 'TRUE';
+        const reqMark = isRequired ? '<span class="text-red-500 ml-1 text-lg md:text-xl">*</span>' : '';
+        const options = q.options ? q.options.split('|').map(o => o.trim()).filter(o => o) : [];
+        let html = '';
+
+        const sectionWrapperStart = `
+          <div class="bg-white p-4 md:p-8 rounded-xl md:rounded-2xl shadow-sm border border-slate-200 hover:shadow-md transition-shadow duration-300">
+            <h3 class="flex items-center text-base md:text-xl font-black text-slate-800 mb-3 md:mb-5">
+              <div class="w-1.5 h-5 md:h-6 bg-blue-600 rounded-full mr-2 md:mr-3"></div>${esc(t(q.label))} ${reqMark}
+            </h3>`;
+        const sectionWrapperEnd = `</div>`;
+
+        if (q.type === 'text' || q.type === 'email') {
+          const inputType = q.type === 'email' ? 'type="email" autocomplete="email" pattern="[^@ ]+@[^@ ]+[.][^@ ]+"' : 'type="text"';
+          html = sectionWrapperStart + `
+            <input ${inputType} maxlength="500" name="${q.id}" ${isRequired ? 'required' : ''} class="input-focus-effect w-full bg-slate-50 border-2 border-slate-200 text-slate-800 rounded-lg md:rounded-xl p-3 md:p-4 outline-none font-bold transition-all text-sm md:text-lg">
+          ` + sectionWrapperEnd;
+        } 
+        else if (q.type === 'date') {
+          html = sectionWrapperStart + `
+            <input type="date" name="${q.id}" ${isRequired ? 'required' : ''} class="w-full md:w-64 input-focus-effect bg-slate-50 border-2 border-slate-200 text-slate-800 rounded-lg md:rounded-xl p-3 md:p-4 outline-none font-bold transition-all date-auto-fill text-sm md:text-lg">
+          ` + sectionWrapperEnd;
+        } 
+        else if (q.type === 'radio') {
+          let gridCols = '';
+          if (options.length === 2) gridCols = 'md:grid-cols-2';
+          else if (options.length === 3) gridCols = 'md:grid-cols-3';
+          else if (options.length === 4) gridCols = 'md:grid-cols-2 lg:grid-cols-4';
+          else gridCols = 'md:grid-cols-2 lg:grid-cols-3';
+
+          let optsHtml = options.map((opt, i) => `
+            <div class="flex">
+              <input type="radio" name="${q.id}" id="${q.id}_${i}" value="${esc(opt)}" class="custom-input" ${isRequired && i === 0 ? 'required' : ''}>
+              <label for="${q.id}_${i}" class="custom-label-blue flex items-center w-full p-3 md:p-4 border-2 border-slate-200 bg-slate-50/80 rounded-lg md:rounded-xl cursor-pointer hover:border-blue-400 hover:bg-blue-50 transition-all shadow-sm">
+                <i class="far fa-circle text-slate-300 icon-unchecked text-xl md:text-2xl mr-2 md:mr-3 flex-shrink-0"></i>
+                <i class="fas fa-dot-circle text-blue-600 icon-checked text-xl md:text-2xl mr-2 md:mr-3 flex-shrink-0" style="display: none;"></i>
+                <span class="text-sm md:text-base font-bold text-slate-700 text-desc">${esc(t(opt))}</span>
+              </label>
+            </div>
+          `).join('');
+          html = sectionWrapperStart + `<div class="grid grid-cols-1 ${gridCols} gap-2 md:gap-3">${optsHtml}</div>` + sectionWrapperEnd;
+        } 
+        else if (q.type === 'checkbox') {
+          if (q.id === 'agreement') {
+            let optsHtml = options.map((opt, i) => `
+              <div class="flex">
+                <input type="checkbox" name="${q.id}" id="${q.id}_${i}" value="${esc(opt)}" class="custom-input" ${isRequired ? 'required' : ''}>
+                <label for="${q.id}_${i}" class="custom-label-emerald flex items-start w-full p-4 md:p-6 bg-emerald-50/50 border-2 border-emerald-300 rounded-xl md:rounded-2xl cursor-pointer hover:bg-emerald-100 hover:border-emerald-400 transition-all shadow-sm">
+                  <i class="far fa-square text-emerald-400 icon-unchecked text-xl md:text-2xl mr-3 md:mr-4 mt-0.5 flex-shrink-0"></i>
+                  <i class="fas fa-check-square text-white icon-checked text-xl md:text-2xl mr-3 md:mr-4 mt-0.5 flex-shrink-0" style="display: none;"></i>
+                  <span class="text-base md:text-lg font-black text-emerald-900 leading-snug md:leading-relaxed transition-colors text-desc">${esc(t(opt))}</span>
+                </label>
+              </div>
+            `).join('');
+            html = sectionWrapperStart + `<div class="space-y-2 md:space-y-3">${optsHtml}</div>` + sectionWrapperEnd;
+          } 
+          else if (q.id === 'emergency_info') {
+            let optsHtml = options.map((opt, i) => `
+              <div class="flex">
+                <input type="checkbox" name="${q.id}" id="${q.id}_${i}" value="${esc(opt)}" class="custom-input" ${isRequired ? 'required' : ''}>
+                <label for="${q.id}_${i}" class="custom-label-amber flex items-center w-full p-3 md:p-5 bg-amber-50/50 border-2 border-amber-200 rounded-lg md:rounded-xl cursor-pointer hover:bg-amber-100 hover:border-amber-300 transition-all shadow-sm">
+                  <i class="far fa-square text-amber-300 icon-unchecked text-lg md:text-xl mr-3 md:mr-4 flex-shrink-0"></i>
+                  <i class="fas fa-check-square text-amber-600 icon-checked text-lg md:text-xl mr-3 md:mr-4 flex-shrink-0" style="display: none;"></i>
+                  <span class="text-sm md:text-base font-bold text-amber-900 leading-tight transition-colors text-desc">${esc(t(opt))}</span>
+                </label>
+              </div>
+            `).join('');
+            html = sectionWrapperStart + `<div class="grid grid-cols-1 gap-2 md:gap-3">${optsHtml}</div>` + sectionWrapperEnd;
+          } 
+          else {
+            let optsHtml = options.map((opt, i) => `
+              <div class="flex">
+                <input type="checkbox" name="${q.id}" id="${q.id}_${i}" value="${esc(opt)}" class="custom-input" ${isRequired ? 'required' : ''}>
+                <label for="${q.id}_${i}" class="custom-label-blue flex items-center w-full p-3 md:p-4 bg-slate-50/50 border-2 border-slate-200 rounded-lg md:rounded-xl cursor-pointer hover:border-blue-300 hover:bg-blue-50/80 transition-all shadow-sm">
+                  <i class="far fa-square text-slate-300 icon-unchecked text-lg md:text-xl mr-3 md:mr-4 flex-shrink-0"></i>
+                  <i class="fas fa-check-square text-blue-600 icon-checked text-lg md:text-xl mr-3 md:mr-4 flex-shrink-0" style="display: none;"></i>
+                  <span class="text-sm md:text-base font-bold text-slate-700 tracking-tight transition-colors text-desc leading-snug">${esc(t(opt))}</span>
+                </label>
+              </div>
+            `).join('');
+            html = sectionWrapperStart + `<div class="grid grid-cols-1 gap-2 md:gap-3">${optsHtml}</div>` + sectionWrapperEnd;
+          }
+        }
+        container.insertAdjacentHTML('beforeend', html);
+      });
+
+      document.querySelectorAll('.date-auto-fill').forEach(el => {
+        if (!el.value) el.value = new Date().toISOString().split('T')[0];
+      });
+    }
+
+    submitBtn.addEventListener('click', (e) => {
+      if (!form.checkValidity()) {
+        e.preventDefault(); 
+        const firstInvalid = form.querySelector(':invalid');
+        alert(firstInvalid.validity.valueMissing
+          ? t('您尚有必填欄位未完成，請檢查帶有 * 記號的項目！')
+          : t('電子郵件格式不正確，請檢查！'));
+        if (firstInvalid) {
+          const card = firstInvalid.closest('.bg-white') || firstInvalid.closest('.bg-slate-50') || firstInvalid.parentElement;
+          card.scrollIntoView({ behavior: 'smooth', block: 'center' });
+          card.classList.add('ring-4', 'ring-red-400', 'transition-all', 'duration-300');
+          setTimeout(() => card.classList.remove('ring-4', 'ring-red-400'), 2500);
+        }
+      }
+    });
+
+    const ATTEMPT_TIMEOUT_MS = 15000;
+    const RETRY_WAIT_MS = 4000;
+    const wait = (ms) => new Promise(resolve => setTimeout(resolve, ms));
+
+    // ---- 機器人驗證（Cloudflare Turnstile）----
+    // 頁面打開就在背景驗證（約 2 秒），送出時直接使用，不用再等。多數訪客不會看到任何畫面
+    let turnstileStarting = null;
+    let turnstileWidget = null;
+    let turnstileToken = '';
+    let turnstileFailed = false;
+    let turnstileNeedsTouch = false;
+    let turnstileDone = () => {};
+
+    const scrollToTurnstile = () => document.getElementById('turnstileBox').scrollIntoView({ behavior: 'smooth', block: 'center' });
+
+    // 載入並開始驗證；無法啟動時（被阻擋、網站金鑰填錯）回傳 false
+    function startTurnstile() {
+      if (!turnstileSiteKey) return Promise.resolve(false);
+      turnstileStarting = turnstileStarting || new Promise(resolve => {
+        const giveUp = (error) => { console.error('機器人驗證無法啟動:', error); turnstileStarting = null; resolve(false); };
+        const finish = (token) => { turnstileToken = token; turnstileFailed = !token; turnstileNeedsTouch = false; turnstileDone(token); };
+        const script = document.createElement('script');
+        script.src = 'https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit';
+        script.onerror = () => { script.remove(); giveUp('script'); };
+        script.onload = () => {
+          try {
+            turnstileWidget = turnstile.render(document.getElementById('turnstileBox'), {
+              sitekey: turnstileSiteKey,
+              appearance: 'interaction-only',
+              callback: finish,
+              'error-callback': () => { finish(''); return true; },
+              'timeout-callback': () => finish(''),
+              'expired-callback': () => { turnstileToken = ''; }, // 5 分鐘到期，元件會自動重新驗證
+              'before-interactive-callback': () => { turnstileNeedsTouch = true; if (isSubmitting) scrollToTurnstile(); }
+            });
+            resolve(true);
+          } catch (error) { giveUp(error); }
+        };
+        document.head.appendChild(script);
+      });
+      return turnstileStarting;
+    }
+
+    // 取用一個驗證碼；拿不到時回傳空字串，由伺服器決定是否接受
+    async function takeTurnstileToken() {
+      if (!turnstileSiteKey) return '';
+      const isStarted = await Promise.race([startTurnstile(), wait(10000).then(() => false)]);
+      if (!isStarted) return '';
+      let token = turnstileToken;
+      if (!token) {
+        const result = new Promise(resolve => { turnstileDone = resolve; });
+        if (turnstileFailed) turnstile.reset(turnstileWidget);
+        if (turnstileNeedsTouch) scrollToTurnstile();
+        token = await Promise.race([result, wait(90000).then(() => '')]);
+      }
+      // 驗證碼只能用一次，先在背景準備下一個（重送或下一位訪客使用）
+      turnstileToken = '';
+      turnstileFailed = false;
+      turnstile.reset(turnstileWidget);
+      return token;
+    }
+
+    // ---- 送出 ----
+    class RejectedError extends Error {} // 伺服器明確拒絕，不再重試；message 是原因代碼
+
+    // 紀錄編號：日期 + 8 碼亂數（不含容易看錯的 0、1、I、L、O）
+    function createSubmissionId() {
+      const date = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Taipei', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date()).replace(/\D/g, '');
+      const letters = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
+      return date + '-' + Array.from(crypto.getRandomValues(new Uint8Array(8)), n => letters[n % letters.length]).join('');
+    }
+
+    // 送一次；成功回傳儲存時間
+    async function sendOnce(submission, attempt) {
+      const token = await takeTurnstileToken();
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), ATTEMPT_TIMEOUT_MS);
+      let response, result;
+      try {
+        response = await fetch('/api/submit', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ...submission, token }), signal: controller.signal });
+        result = await response.json();
+      } finally {
+        clearTimeout(timer);
+      }
+      if (response.ok) return result.savedAt;
+      if (result.code === 'not-configured') return saveDirectly(submission, attempt);
+      if (response.status < 500) throw new RejectedError(result.code);
+      throw new Error(result.code);
+    }
+
+    // 備援：伺服器端還沒設定好時，沿用原本直接寫入 Firestore 的方式。設定完成並關閉 Firestore 規則後就不會用到
+    async function saveDirectly({ id, lang, version, answers }, attempt) {
+      const { initializeApp, getApps } = await import('https://www.gstatic.com/firebasejs/10.8.0/firebase-app.js');
+      const { getFirestore, doc, setDoc, serverTimestamp } = await import('https://www.gstatic.com/firebasejs/10.8.0/firebase-firestore-lite.js');
+      const app = getApps()[0] || initializeApp({ apiKey: 'AIzaSyDwAD3O6uNDWQoNITdeOEc4LqfLKC_IZRQ', projectId: 'tahoxdsafty' });
+      const data = { createdAt: serverTimestamp(), submitterEmail: 'anonymous', lang, form_version: version };
+      for (const [key, value] of Object.entries(answers)) data[key] = Array.isArray(value) ? value.join(', ') : value;
+      const save = (docId) => Promise.race([setDoc(doc(getFirestore(app), 'submissions', docId), data), wait(ATTEMPT_TIMEOUT_MS).then(() => { throw new Error('timeout'); })]);
+      try {
+        await save(id);
+      } catch (error) {
+        if (error.code !== 'permission-denied') throw error;
+        if (attempt === 1) throw new RejectedError(error.code);
+        // 不是第一次送：可能上一次已存好，只是沒收到回應。改用「編號-2」再送，匯入時會排除重複
+        await save(id + '-2').catch(e => { throw e.code === 'permission-denied' ? new RejectedError(e.code) : e; });
+      }
+      return new Date().toISOString();
+    }
+
+    // 送到伺服器確認收到為止；同一筆固定用同一個編號，重送不會重複
+    async function saveSubmission(submission) {
+      let hasRetriedCaptcha = false;
+      for (let attempt = 1; ; attempt++) {
+        try {
+          return await sendOnce(submission, attempt);
+        } catch (error) {
+          // 驗證碼可能剛好過期，換新的再試一次；還是不行才告訴訪客
+          if (error.message === 'captcha' && error instanceof RejectedError && !hasRetriedCaptcha) {
+            hasRetriedCaptcha = true;
+            continue;
+          }
+          if (error instanceof RejectedError) throw error;
+          console.warn('尚未送出，稍後重試:', error);
+          if (!isWaitingForNetwork) {
+            isWaitingForNetwork = true;
+            updateSubmitUI();
+            document.getElementById('submitNotice').scrollIntoView({ behavior: 'smooth', block: 'center' });
+          }
+          await wait(RETRY_WAIT_MS);
+        }
+      }
+    }
+
+    const rejectedMessage = (code) => ({
+      captcha: t('驗證沒有通過，請重新整理頁面後再試一次。'),
+      changed: t('表單內容已更新，請重新整理頁面後再填寫一次。'),
+      closed: t('表單已關閉，無法送出。')
+    }[code] || t('寫入失敗：') + code);
+
+    function showReceipt(submission, savedAt) {
+      const name = submission.answers.name || '';
+      document.getElementById('receiptNameRow').classList.toggle('hidden', !name);
+      document.getElementById('receiptName').textContent = name;
+      document.getElementById('receiptTime').textContent = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Taipei', dateStyle: 'short', timeStyle: 'short' }).format(new Date(savedAt)).replace(/-/g, '/');
+      document.getElementById('receiptId').textContent = submission.id;
+    }
+
+    window.addEventListener('beforeunload', (e) => {
+      if (isSubmitting) e.preventDefault();
+    });
+
+    form.addEventListener('submit', async (e) => {
+      e.preventDefault(); 
+      if (isSubmitting) return;
+
+      // 【修復 5】離線卡死防護
+      if (!navigator.onLine) {
+        alert(t('目前網路連線不穩或已斷線，請確認網路狀態後再提交！'));
+        return;
+      }
+
+      // 【修復 4】防洗版防護 (30 秒冷卻)
+      const lastSubmitTime = localStorage.getItem('lastSubmitTimestamp');
+      if (lastSubmitTime && (Date.now() - parseInt(lastSubmitTime) < 30000)) {
+        alert(t('您提交的太頻繁了！為保護系統，請稍候 30 秒再試。'));
+        return;
+      }
+
+      isSubmitting = true;
+      updateSubmitUI();
+
+      const formData = new FormData(form);
+      const answers = {};
+      schemaQuestions.forEach(q => {
+        answers[q.id] = q.type === 'checkbox' ? formData.getAll(q.id) : (formData.get(q.id) || "");
+      });
+      const submission = {
+        id: createSubmissionId(),
+        lang: supportedLangs.find(l => l.code === currentLang).label,
+        version: formVersion,
+        answers
+      };
+
+      try {
+        const savedAt = await saveSubmission(submission);
+        showReceipt(submission, savedAt);
+        sessionStorage.removeItem('visitorFormData'); 
+        
+        // 成功後記錄時間，啟動防洗版機制
+        localStorage.setItem('lastSubmitTimestamp', Date.now().toString());
+
+        document.getElementById('formContainer').classList.add('hidden');
+        document.getElementById('successMsg').classList.remove('hidden');
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+      } catch (error) {
+        console.error("寫入錯誤:", error);
+        alert(rejectedMessage(error.message));
+      } finally {
+        isSubmitting = false;
+        isWaitingForNetwork = false;
+        updateSubmitUI();
+      }
+    });
+
+    document.getElementById('resetBtn').addEventListener('click', () => {
+      sessionStorage.removeItem('visitorFormData'); 
+      form.reset();
+      document.querySelectorAll('.date-auto-fill').forEach(el => el.value = new Date().toISOString().split('T')[0]);
+      document.getElementById('successMsg').classList.add('hidden');
+      document.getElementById('formContainer').classList.remove('hidden');
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    });
+  </script>
+</body>
+</html>
