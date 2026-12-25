@@ -73,6 +73,8 @@
 
         <div id="dynamicFields" class="space-y-6 md:space-y-8"></div>
 
+        <p id="submitNotice" role="alert" class="hidden bg-amber-50 border-2 border-amber-400 text-amber-900 font-bold rounded-xl p-4 text-sm md:text-lg text-center leading-relaxed"></p>
+
         <button type="submit" id="submitBtn" class="w-full bg-blue-800 hover:bg-black text-white font-black py-4 md:py-6 rounded-xl md:rounded-3xl shadow-lg md:shadow-2xl text-lg md:text-2xl transition-all flex justify-center items-center">
           <span id="submitBtnText">確認提交</span>
         </button>
@@ -95,7 +97,7 @@
   <!-- Firebase 與核心邏輯 -->
   <script type="module">
     import { initializeApp } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-app.js";
-    import { getFirestore, doc, getDoc, collection, addDoc, serverTimestamp } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-firestore.js";
+    import { getFirestore, doc, collection, setDoc, serverTimestamp } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-firestore-lite.js";
 
     const firebaseConfig = {
       apiKey: "AIzaSyDwAD3O6uNDWQoNITdeOEc4LqfLKC_IZRQ",
@@ -117,6 +119,8 @@
     let currentLang = 'zh-TW'; 
     let supportedLangs = [{code: 'zh-TW', label: '繁體中文'}]; 
     let i18nDicts = {}; 
+    let isSubmitting = false;
+    let isWaitingForNetwork = false;
 
     const saveFormData = () => {
       const formData = new FormData(form);
@@ -162,8 +166,27 @@
 
     const t = (text) => {
       if (currentLang === 'zh-TW' || !i18nDicts[currentLang]) return text;
-      return i18nDicts[currentLang][text] || text;
+      return i18nDicts[currentLang][String(text).trim()] || text;
     };
+
+    // 放進網頁前先轉換特殊符號，題目或選項有引號、& 時才能正常顯示
+    const esc = (text) => String(text).replace(/[&<>"']/g, (m) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[m]));
+
+    // 依手機語言選擇預設語言；沒有對應的語言時用英文
+    function detectLang() {
+      const codes = supportedLangs.map(l => l.code);
+      const chosen = sessionStorage.getItem('visitorLang');
+      if (codes.includes(chosen)) return chosen;
+      for (const lang of (navigator.languages || [navigator.language || ''])) {
+        if (/^zh/i.test(lang)) {
+          if (/hans|cn|sg/i.test(lang) && codes.includes('zh-CN')) return 'zh-CN';
+          return 'zh-TW';
+        }
+        const match = codes.find(c => c.toLowerCase() === lang.toLowerCase()) || codes.find(c => c.split('-')[0].toLowerCase() === lang.split('-')[0].toLowerCase());
+        if (match) return match;
+      }
+      return codes.includes('en') ? 'en' : 'zh-TW';
+    }
 
     function renderLangSwitcher() {
       const container = document.getElementById('langSwitcher');
@@ -181,6 +204,7 @@
         btn.onclick = () => {
           saveFormData(); 
           currentLang = lang.code;
+          sessionStorage.setItem('visitorLang', currentLang);
           renderLangSwitcher(); 
           updateStaticUI();     
           renderDynamicForm(schemaQuestions); 
@@ -190,11 +214,23 @@
       });
     }
 
+    // 送出按鈕與下方提示
+    function updateSubmitUI() {
+      submitBtn.disabled = isSubmitting;
+      document.getElementById('submitBtnText').innerHTML = isSubmitting
+        ? '<i class="fas fa-spinner fa-spin mr-2 md:mr-3"></i>' + esc(t('正在儲存中...'))
+        : esc(t('確認提交'));
+      const notice = document.getElementById('submitNotice');
+      notice.innerText = t('網路不穩，資料還沒送出。請不要關閉這個頁面，連線恢復後會自動送出。');
+      notice.classList.toggle('hidden', !isWaitingForNetwork);
+    }
+
     function updateStaticUI() {
+      document.documentElement.lang = currentLang;
       document.getElementById('mainTitle').innerText = t(configDataCache.FORM_TITLE || '訪客風險危害告知');
       document.getElementById('subTitle').innerText = t(configDataCache.FORM_SUBTITLE || 'Visitor Safety and Hazard Notification');
       document.getElementById('successText').innerText = t(configDataCache.SUCCESS_MSG || 'Submission Successful');
-      document.getElementById('submitBtnText').innerText = t('確認提交');
+      updateSubmitUI();
       
       document.getElementById('successTitle').innerText = t('提交成功！');
       document.getElementById('resetBtnText').innerText = t('填寫下一份');
@@ -229,6 +265,7 @@
           return; 
         }
 
+        currentLang = detectLang();
         renderLangSwitcher();
         updateStaticUI();
         renderDynamicForm(schemaQuestions);
@@ -239,7 +276,7 @@
 
       } catch (error) {
         console.error("初始化錯誤:", error);
-        document.getElementById('loadingOverlay').innerHTML = `<p class="text-red-600 font-bold text-lg md:text-xl">載入失敗：無法連線至雲端節點。</p>`;
+        document.getElementById('loadingOverlay').innerHTML = `<p class="text-red-600 font-bold text-lg md:text-xl">載入失敗，請檢查網路後重新整理。<br>Failed to load. Please check your connection and refresh.</p>`;
       }
     });
 
@@ -256,13 +293,14 @@
         const sectionWrapperStart = `
           <div class="bg-white p-4 md:p-8 rounded-xl md:rounded-2xl shadow-sm border border-slate-200 hover:shadow-md transition-shadow duration-300">
             <h3 class="flex items-center text-base md:text-xl font-black text-slate-800 mb-3 md:mb-5">
-              <div class="w-1.5 h-5 md:h-6 bg-blue-600 rounded-full mr-2 md:mr-3"></div>${t(q.label)} ${reqMark}
+              <div class="w-1.5 h-5 md:h-6 bg-blue-600 rounded-full mr-2 md:mr-3"></div>${esc(t(q.label))} ${reqMark}
             </h3>`;
         const sectionWrapperEnd = `</div>`;
 
-        if (q.type === 'text') {
+        if (q.type === 'text' || q.type === 'email') {
+          const inputType = q.type === 'email' ? 'type="email" autocomplete="email" pattern="[^@ ]+@[^@ ]+[.][^@ ]+"' : 'type="text"';
           html = sectionWrapperStart + `
-            <input type="text" name="${q.id}" ${isRequired ? 'required' : ''} class="input-focus-effect w-full bg-slate-50 border-2 border-slate-200 text-slate-800 rounded-lg md:rounded-xl p-3 md:p-4 outline-none font-bold transition-all text-sm md:text-lg">
+            <input ${inputType} maxlength="500" name="${q.id}" ${isRequired ? 'required' : ''} class="input-focus-effect w-full bg-slate-50 border-2 border-slate-200 text-slate-800 rounded-lg md:rounded-xl p-3 md:p-4 outline-none font-bold transition-all text-sm md:text-lg">
           ` + sectionWrapperEnd;
         } 
         else if (q.type === 'date') {
@@ -279,11 +317,11 @@
 
           let optsHtml = options.map((opt, i) => `
             <div class="flex">
-              <input type="radio" name="${q.id}" id="${q.id}_${i}" value="${opt}" class="custom-input" ${isRequired && i === 0 ? 'required' : ''}>
+              <input type="radio" name="${q.id}" id="${q.id}_${i}" value="${esc(opt)}" class="custom-input" ${isRequired && i === 0 ? 'required' : ''}>
               <label for="${q.id}_${i}" class="custom-label-blue flex items-center w-full p-3 md:p-4 border-2 border-slate-200 bg-slate-50/80 rounded-lg md:rounded-xl cursor-pointer hover:border-blue-400 hover:bg-blue-50 transition-all shadow-sm">
                 <i class="far fa-circle text-slate-300 icon-unchecked text-xl md:text-2xl mr-2 md:mr-3 flex-shrink-0"></i>
                 <i class="fas fa-dot-circle text-blue-600 icon-checked text-xl md:text-2xl mr-2 md:mr-3 flex-shrink-0" style="display: none;"></i>
-                <span class="text-sm md:text-base font-bold text-slate-700 text-desc">${t(opt)}</span>
+                <span class="text-sm md:text-base font-bold text-slate-700 text-desc">${esc(t(opt))}</span>
               </label>
             </div>
           `).join('');
@@ -293,11 +331,11 @@
           if (q.id === 'agreement') {
             let optsHtml = options.map((opt, i) => `
               <div class="flex">
-                <input type="checkbox" name="${q.id}" id="${q.id}_${i}" value="${opt}" class="custom-input" ${isRequired ? 'required' : ''}>
+                <input type="checkbox" name="${q.id}" id="${q.id}_${i}" value="${esc(opt)}" class="custom-input" ${isRequired ? 'required' : ''}>
                 <label for="${q.id}_${i}" class="custom-label-emerald flex items-start w-full p-4 md:p-6 bg-emerald-50/50 border-2 border-emerald-300 rounded-xl md:rounded-2xl cursor-pointer hover:bg-emerald-100 hover:border-emerald-400 transition-all shadow-sm">
                   <i class="far fa-square text-emerald-400 icon-unchecked text-xl md:text-2xl mr-3 md:mr-4 mt-0.5 flex-shrink-0"></i>
                   <i class="fas fa-check-square text-white icon-checked text-xl md:text-2xl mr-3 md:mr-4 mt-0.5 flex-shrink-0" style="display: none;"></i>
-                  <span class="text-base md:text-lg font-black text-emerald-900 leading-snug md:leading-relaxed transition-colors text-desc">${t(opt)}</span>
+                  <span class="text-base md:text-lg font-black text-emerald-900 leading-snug md:leading-relaxed transition-colors text-desc">${esc(t(opt))}</span>
                 </label>
               </div>
             `).join('');
@@ -306,11 +344,11 @@
           else if (q.id === 'emergency_info') {
             let optsHtml = options.map((opt, i) => `
               <div class="flex">
-                <input type="checkbox" name="${q.id}" id="${q.id}_${i}" value="${opt}" class="custom-input" ${isRequired ? 'required' : ''}>
+                <input type="checkbox" name="${q.id}" id="${q.id}_${i}" value="${esc(opt)}" class="custom-input" ${isRequired ? 'required' : ''}>
                 <label for="${q.id}_${i}" class="custom-label-amber flex items-center w-full p-3 md:p-5 bg-amber-50/50 border-2 border-amber-200 rounded-lg md:rounded-xl cursor-pointer hover:bg-amber-100 hover:border-amber-300 transition-all shadow-sm">
                   <i class="far fa-square text-amber-300 icon-unchecked text-lg md:text-xl mr-3 md:mr-4 flex-shrink-0"></i>
                   <i class="fas fa-check-square text-amber-600 icon-checked text-lg md:text-xl mr-3 md:mr-4 flex-shrink-0" style="display: none;"></i>
-                  <span class="text-sm md:text-base font-bold text-amber-900 leading-tight transition-colors text-desc">${t(opt)}</span>
+                  <span class="text-sm md:text-base font-bold text-amber-900 leading-tight transition-colors text-desc">${esc(t(opt))}</span>
                 </label>
               </div>
             `).join('');
@@ -319,11 +357,11 @@
           else {
             let optsHtml = options.map((opt, i) => `
               <div class="flex">
-                <input type="checkbox" name="${q.id}" id="${q.id}_${i}" value="${opt}" class="custom-input" ${isRequired ? 'required' : ''}>
+                <input type="checkbox" name="${q.id}" id="${q.id}_${i}" value="${esc(opt)}" class="custom-input" ${isRequired ? 'required' : ''}>
                 <label for="${q.id}_${i}" class="custom-label-blue flex items-center w-full p-3 md:p-4 bg-slate-50/50 border-2 border-slate-200 rounded-lg md:rounded-xl cursor-pointer hover:border-blue-300 hover:bg-blue-50/80 transition-all shadow-sm">
                   <i class="far fa-square text-slate-300 icon-unchecked text-lg md:text-xl mr-3 md:mr-4 flex-shrink-0"></i>
                   <i class="fas fa-check-square text-blue-600 icon-checked text-lg md:text-xl mr-3 md:mr-4 flex-shrink-0" style="display: none;"></i>
-                  <span class="text-sm md:text-base font-bold text-slate-700 tracking-tight transition-colors text-desc leading-snug">${t(opt)}</span>
+                  <span class="text-sm md:text-base font-bold text-slate-700 tracking-tight transition-colors text-desc leading-snug">${esc(t(opt))}</span>
                 </label>
               </div>
             `).join('');
@@ -338,19 +376,13 @@
       });
     }
 
-    const sanitizeInput = (str) => {
-      if (typeof str !== 'string') return str;
-      return str.replace(/[&<>"']/g, (m) => {
-        const map = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
-        return map[m];
-      });
-    };
-
     submitBtn.addEventListener('click', (e) => {
       if (!form.checkValidity()) {
         e.preventDefault(); 
-        alert(t('您尚有必填欄位未完成，請檢查帶有 * 記號的項目！'));
         const firstInvalid = form.querySelector(':invalid');
+        alert(firstInvalid.validity.valueMissing
+          ? t('您尚有必填欄位未完成，請檢查帶有 * 記號的項目！')
+          : t('電子郵件格式不正確，請檢查！'));
         if (firstInvalid) {
           const card = firstInvalid.closest('.bg-white') || firstInvalid.closest('.bg-slate-50') || firstInvalid.parentElement;
           card.scrollIntoView({ behavior: 'smooth', block: 'center' });
@@ -360,8 +392,51 @@
       }
     });
 
+    // 伺服器明確拒絕時的代碼；其他情況（逾時、斷線）都視為還沒送出，會再重試
+    const REJECTED = ['permission-denied', 'already-exists', 'invalid-argument', 'not-found', 'unauthenticated', 'failed-precondition', 'resource-exhausted', 'out-of-range', 'unimplemented'];
+    const ATTEMPT_TIMEOUT_MS = 12000;
+    const RETRY_WAIT_MS = 4000;
+    const wait = (ms) => new Promise(resolve => setTimeout(resolve, ms));
+
+    // 送出一筆回覆，直到伺服器確認收到為止
+    async function saveSubmission(data) {
+      let ref = doc(collection(db, 'submissions'));
+      let hadNoAnswer = false; // 同一個編號曾經送出但沒收到回應，伺服器其實可能已經存好
+      let isResent = false;
+
+      while (true) {
+        try {
+          await Promise.race([setDoc(ref, data), wait(ATTEMPT_TIMEOUT_MS).then(() => { throw new Error('timeout'); })]);
+          return;
+        } catch (error) {
+          if (REJECTED.includes(error.code)) {
+            const maybeSaved = hadNoAnswer && !isResent && ['permission-denied', 'already-exists'].includes(error.code);
+            if (!maybeSaved) throw error;
+            // 規則不允許覆寫，被拒絕可能是因為上一次已存好。改用「原編號-2」再送，匯入時會排除重複的那一筆
+            ref = doc(db, 'submissions', ref.id + '-2');
+            isResent = true;
+            hadNoAnswer = false;
+            continue;
+          }
+          console.warn('尚未送出，稍後重試:', error);
+          hadNoAnswer = true;
+          if (!isWaitingForNetwork) {
+            isWaitingForNetwork = true;
+            updateSubmitUI();
+            document.getElementById('submitNotice').scrollIntoView({ behavior: 'smooth', block: 'center' });
+          }
+          await wait(RETRY_WAIT_MS);
+        }
+      }
+    }
+
+    window.addEventListener('beforeunload', (e) => {
+      if (isSubmitting) e.preventDefault();
+    });
+
     form.addEventListener('submit', async (e) => {
       e.preventDefault(); 
+      if (isSubmitting) return;
 
       // 【修復 5】離線卡死防護
       if (!navigator.onLine) {
@@ -376,9 +451,8 @@
         return;
       }
 
-      submitBtn.disabled = true;
-      // [修正] 精準替換 span 的內容，避免破壞 DOM 結構導致翻譯函數報錯
-      document.getElementById('submitBtnText').innerHTML = '<i class="fas fa-spinner fa-spin mr-2 md:mr-3"></i>' + t('正在儲存中 (Saving)...');
+      isSubmitting = true;
+      updateSubmitUI();
 
       const formData = new FormData(form);
       const submissionData = { 
@@ -388,14 +462,14 @@
 
       schemaQuestions.forEach(q => {
         if (q.type === 'checkbox') {
-          submissionData[q.id] = sanitizeInput(formData.getAll(q.id).join(", "));
+          submissionData[q.id] = formData.getAll(q.id).join(", ");
         } else {
-          submissionData[q.id] = sanitizeInput(formData.get(q.id) || "");
+          submissionData[q.id] = formData.get(q.id) || "";
         }
       });
 
       try {
-        await addDoc(collection(db, "submissions"), submissionData);
+        await saveSubmission(submissionData);
         sessionStorage.removeItem('visitorFormData'); 
         
         // 成功後記錄時間，啟動防洗版機制
@@ -408,8 +482,9 @@
         console.error("寫入錯誤:", error);
         alert(t('寫入失敗：') + error.message);
       } finally {
-        submitBtn.disabled = false;
-        document.getElementById('submitBtnText').innerText = t('確認提交');
+        isSubmitting = false;
+        isWaitingForNetwork = false;
+        updateSubmitUI();
       }
     });
 

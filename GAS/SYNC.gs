@@ -1,6 +1,6 @@
 /**
  * 訪客風險危害告知系統 - SYNC 同步邏輯
- * 負責 Sheet 與 Firestore 之間的資料轉換與上下行雙向同步
+ * 題目：試算表 → Cloudflare（線上表單）；回覆：Firestore → 試算表
  */
 
 // 發佈金鑰放在「專案設定 → 指令碼屬性」，名稱如下，值和 Cloudflare 的 CF_API_KEY 相同。請勿把金鑰寫進程式（repo 是公開的）。
@@ -10,108 +10,181 @@ const PUBLISH_KEY_PROPERTY = 'CF_API_KEY';
 const IMPORT_BATCH_SIZE = 100;
 const IMPORT_MAX_MS = 4 * 60 * 1000;
 
-function publishToFirestore() {
-  const publishKey = (PropertiesService.getScriptProperties().getProperty(PUBLISH_KEY_PROPERTY) || '').trim();
+// 線上表單的網址 + /api/form（換網址時，functions/api/form.js 的 PRODUCTION_HOST 要一起改）
+const WORKER_URL = 'https://tahoxdsafty.pages.dev/api/form';
+
+// 「設定」工作表只有這幾項會公開到線上表單，其他列不會發佈
+const PUBLIC_CONFIG_KEYS = ['FORM_TITLE', 'FORM_SUBTITLE', 'SUCCESS_MSG', 'IS_ACTIVE'];
+const QUESTION_TYPES = ['text', 'email', 'date', 'radio', 'checkbox'];
+
+/**
+ * 讀取試算表，產生要發佈的內容（只讀取，不發佈）
+ * 回傳 { payload, missing }；missing：語言名稱 -> 沒有翻譯的文字
+ */
+function buildFormContent() {
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+
+  // 1. 設定：只取公開的項目
+  const config = {};
+  const configRows = ss.getSheetByName(SHEET_NAMES.CONFIG).getDataRange().getValues();
+  PUBLIC_CONFIG_KEYS.forEach(key => {
+    const row = configRows.find(r => String(r[0]).trim() === key);
+    if (row) config[key] = typeof row[1] === 'string' ? row[1].trim() : row[1];
+  });
+
+  // 2. 題目
+  const questions = ss.getSheetByName(SHEET_NAMES.SCHEMA).getDataRange().getValues().slice(1)
+    .filter(row => String(row[0]).trim())
+    .map(row => ({
+      id: String(row[0]).trim(),
+      label: String(row[1]).trim(),
+      type: String(row[2]).trim(),
+      required: row[3],
+      options: String(row[4] === undefined ? '' : row[4]).trim()
+    }));
+
+  // 3. 多語翻譯：第 2 列是語言代碼、第 3 列是語言名稱、第 4 列起是 A 欄原文與各語言翻譯
+  const i18n = { supported_languages: [] };
+  const missing = {};
+  const usedTexts = new Set([...UI_TEXTS, config.FORM_TITLE, config.FORM_SUBTITLE, config.SUCCESS_MSG].filter(Boolean).map(String));
+  questions.forEach(q => [q.label, ...q.options.split('|').map(o => o.trim())].filter(Boolean).forEach(text => usedTexts.add(text)));
+
+  const i18nSheet = ss.getSheetByName(SHEET_NAMES.I18N);
+  const table = i18nSheet && i18nSheet.getLastRow() >= 3 ? i18nSheet.getDataRange().getValues() : [];
+  for (let c = 1; table.length > 0 && c < table[1].length; c++) {
+    const code = String(table[1][c]).trim();
+    if (!code) continue;
+    const label = String(table[2][c]).trim() || code;
+    const dict = {};
+    const translated = new Set();
+    for (let r = 3; r < table.length; r++) {
+      const original = String(table[r][0]).trim();
+      const text = String(table[r][c]).trim();
+      if (!original) continue;
+      const isDone = text && text !== 'TIMEOUT'; // TIMEOUT 是翻譯中斷的記號，不能發佈出去
+      dict[original] = isDone ? text : original;
+      if (isDone) translated.add(original);
+    }
+    i18n.supported_languages.push({ code: code, label: label });
+    i18n[`dict_${code}`] = JSON.stringify(dict);
+    if (code !== 'zh-TW') {
+      const lacking = Array.from(usedTexts).filter(text => !translated.has(text));
+      if (lacking.length > 0) missing[label] = lacking;
+    }
+  }
+
+  return { payload: { config: config, schema: { questions: questions }, i18n: i18n }, missing: missing };
+}
+
+/**
+ * 發佈前檢查；live＝目前線上的內容（讀不到時是 null）
+ * errors：必須修正才能發佈；warnings：提醒，可以自行決定
+ */
+function checkFormContent(content, live) {
+  const errors = [];
+  const warnings = [];
+  const { config, schema: { questions } } = content.payload;
+
+  if (!config.FORM_TITLE) errors.push('「設定」沒有 FORM_TITLE（表單標題）。');
+  if (questions.length === 0) errors.push('「題目及選項」沒有任何題目。');
+  if (questions.length > 40) errors.push(`題目有 ${questions.length} 題，最多 40 題。`);
+
+  const seen = new Set();
+  questions.forEach(q => {
+    const name = `題目「${q.label || q.id}」`;
+    if (!/^[A-Za-z][A-Za-z0-9_]*$/.test(q.id) || ['createdAt', 'submitterEmail'].includes(q.id)) errors.push(`${name}的欄位 ID「${q.id}」不能使用。請用英文字母開頭，只含英文、數字和底線。`);
+    if (seen.has(q.id)) errors.push(`欄位 ID「${q.id}」重複，答案會互相覆蓋。`);
+    seen.add(q.id);
+    if (!q.label) errors.push(`欄位 ID「${q.id}」沒有題目文字。`);
+    if (!QUESTION_TYPES.includes(q.type)) errors.push(`${name}的類型「${q.type}」不正確，可用：${QUESTION_TYPES.join('、')}。`);
+    if (['radio', 'checkbox'].includes(q.type) && !q.options.split('|').some(o => o.trim())) errors.push(`${name}沒有選項。`);
+    if (q.type === 'text' && /電子郵件|電子信箱|e-?mail/i.test(q.label)) warnings.push(`${name}的類型是 text，不會檢查格式。改成 email 就會檢查。`);
+  });
+
+  const lacking = Object.keys(content.missing);
+  if (lacking.length > 0) {
+    const counts = lacking.map(label => `${label} ${content.missing[label].length} 段`).join('、');
+    warnings.push(`有文字沒有翻譯，會顯示中文（${counts}），例如「${content.missing[lacking[0]][0].slice(0, 20)}」。請先執行選單 1「更新翻譯」。`);
+  }
+
+  if (!live) {
+    warnings.push('讀不到目前線上的內容，無法比對差異。');
+  } else {
+    ((live.schema && live.schema.questions) || []).forEach(old => {
+      const now = questions.find(q => q.id === String(old.id).trim());
+      const oldLabel = String(old.label).trim();
+      if (!now) warnings.push(`線上的題目「${oldLabel}」會被移除。`);
+      else if (now.label !== oldLabel) warnings.push(`欄位 ID「${now.id}」的題目由「${oldLabel}」改成「${now.label}」。只是修改文字沒關係；如果改問別的事，請換新的欄位 ID，新舊答案才不會混在同一欄。`);
+    });
+  }
+  if (!isFormOpen_(config)) warnings.push('「設定」的 IS_ACTIVE 是關閉，發佈後訪客不能填寫。');
+
+  return { errors: errors, warnings: warnings };
+}
+
+function isFormOpen_(config) {
+  return !(config.IS_ACTIVE === false || String(config.IS_ACTIVE).toUpperCase() === 'FALSE');
+}
+
+/** 目前線上的內容；讀不到時丟出錯誤 */
+function fetchLiveForm() {
+  const response = UrlFetchApp.fetch(WORKER_URL, { muteHttpExceptions: true });
+  if (response.getResponseCode() !== 200) throw new Error(`讀不到線上表單（回應 ${response.getResponseCode()}）。`);
+  const live = JSON.parse(response.getContentText());
+  if (!live.schema) throw new Error('線上還沒有表單內容。');
+  return live;
+}
+
+/** 把內容發佈到線上表單，並記下時間 */
+function publishForm(payload) {
+  const props = PropertiesService.getScriptProperties();
+  const publishKey = (props.getProperty(PUBLISH_KEY_PROPERTY) || '').trim();
   if (!publishKey) {
     throw new Error(`尚未設定指令碼屬性 ${PUBLISH_KEY_PROPERTY}（專案設定 → 指令碼屬性，值和 Cloudflare 的 CF_API_KEY 相同）。`);
   }
 
-  const ss = SpreadsheetApp.getActiveSpreadsheet();
-  
-  // 1. 處理 Config (純 JSON)
-  const configData = ss.getSheetByName(SHEET_NAMES.CONFIG).getDataRange().getValues();
-  const configPayload = {};
-  for (let i = 1; i < configData.length; i++) {
-    const key = configData[i][0];
-    const value = configData[i][1];
-    if (!key) continue;
-    configPayload[key] = value;
-  }
-  
-  // 2. 處理 Schema (純 JSON)
-  const schemaData = ss.getSheetByName(SHEET_NAMES.SCHEMA).getDataRange().getValues();
-  const questions = [];
-  for (let i = 1; i < schemaData.length; i++) {
-    const fieldId = schemaData[i][0];
-    if (!fieldId) continue;
-    questions.push({
-      id: fieldId,
-      label: schemaData[i][1],
-      type: schemaData[i][2],
-      required: schemaData[i][3],
-      options: schemaData[i][4]
-    });
-  }
-
-  // 3. 處理 I18N (純 JSON)
-  const i18nSheet = ss.getSheetByName(SHEET_NAMES.I18N);
-  const i18nPayload = { supported_languages: [] };
-  if (i18nSheet) {
-    const lastRow = i18nSheet.getLastRow();
-    const lastCol = i18nSheet.getLastColumn();
-
-    if (lastRow >= 3 && lastCol >= 2) {
-      const langData = i18nSheet.getRange(1, 1, lastRow, lastCol).getValues();
-      const dicts = {};
-
-      for (let c = 1; c < lastCol; c++) {
-        const code = String(langData[1][c]).trim();
-        const label = String(langData[2][c]).trim();
-        if (code) {
-          i18nPayload.supported_languages.push({ code: code, label: label });
-          dicts[code] = {};
-        }
-      }
-
-      for (let r = 3; r < lastRow; r++) { 
-        const originalText = String(langData[r][0]).trim();
-        if (!originalText) continue;
-        for (let c = 1; c < lastCol; c++) {
-          const code = String(langData[1][c]).trim();
-          if (!code) continue;
-          const translatedText = String(langData[r][c]).trim();
-          dicts[code][originalText] = translatedText || originalText;
-        }
-      }
-
-      for (const [code, dict] of Object.entries(dicts)) {
-        i18nPayload[`dict_${code}`] = JSON.stringify(dict);
-      }
-    }
-  }
-
-  // 4. 打包為單一 JSON Payload 發佈
-  const fullPayload = {
-    config: configPayload,
-    schema: { questions: questions },
-    i18n: i18nPayload
-  };
-
-  // [修改] 填寫您實際的 Pages 網址 + /api/form
-  const WORKER_URL = 'https://tahoxdsafty.pages.dev/api/form'; 
-
-  const options = {
+  const response = UrlFetchApp.fetch(WORKER_URL, {
     method: 'POST',
     headers: { 'Authorization': `Bearer ${publishKey}` },
     contentType: 'application/json',
-    payload: JSON.stringify(fullPayload),
+    payload: JSON.stringify(payload),
     muteHttpExceptions: true
-  };
-
-  const response = UrlFetchApp.fetch(WORKER_URL, options);
+  });
   if (response.getResponseCode() === 401) {
     throw new Error(`金鑰不符：請確認指令碼屬性 ${PUBLISH_KEY_PROPERTY} 和 Cloudflare 的 CF_API_KEY 相同，且 Cloudflare 改完後已重新部署。`);
   }
   if (response.getResponseCode() !== 200) {
     throw new Error(`發佈至 Cloudflare 失敗: ${response.getContentText()}`);
   }
+  props.setProperty('LAST_PUBLISH_AT', String(Date.now()));
+}
+
+/**
+ * 只切換線上表單的開放狀態：沿用線上目前的題目，不會把試算表還沒發佈的修改一起送出
+ */
+function setFormOpen(isOpen) {
+  const lastPublish = Number(PropertiesService.getScriptProperties().getProperty('LAST_PUBLISH_AT') || 0);
+  if (Date.now() - lastPublish < 2 * 60 * 1000) {
+    throw new Error('剛剛才發佈過，線上內容可能還在更新。請等 2 分鐘再操作。');
+  }
+  const live = fetchLiveForm();
+  const config = {};
+  PUBLIC_CONFIG_KEYS.forEach(key => { if (key in live.config) config[key] = live.config[key]; });
+  config.IS_ACTIVE = isOpen;
+  publishForm({ config: config, schema: live.schema, i18n: live.i18n });
+
+  // 試算表的設定一起改，下次發佈才不會又變回來
+  const sheet = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(SHEET_NAMES.CONFIG);
+  const row = sheet.getDataRange().getValues().findIndex(r => String(r[0]).trim() === 'IS_ACTIVE') + 1;
+  if (row > 0) sheet.getRange(row, 2).setValue(isOpen);
 }
 
 /**
  * 匯入回覆：每批先寫入試算表，確認寫入後才刪除雲端。
  * 以 B 欄的 Firestore ID 判斷是否已匯入，中途失敗後再執行不會重複。
+ * 每日觸發條件也是執行這個函式（event 有 triggerUid），請勿改名。
  */
-function syncSubmissionsFromFirestore() {
+function syncSubmissionsFromFirestore(event) {
   const lock = LockService.getScriptLock();
   if (!lock.tryLock(5000)) throw new Error('另一個匯入正在進行中，請稍候再試。');
 
@@ -127,7 +200,13 @@ function syncSubmissionsFromFirestore() {
       const docs = response.documents || [];
       if (docs.length === 0) break;
 
-      const newDocs = docs.filter(doc => !importedIds.has(_submissionId(doc)));
+      // 「編號-2」是網頁沒收到回應時的重送；原編號已經存在時就是同一筆，不重複寫入
+      const batchIds = new Set(docs.map(_submissionId));
+      const newDocs = docs.filter(doc => {
+        const id = _submissionId(doc);
+        const originalId = id.endsWith('-2') ? id.slice(0, -2) : '';
+        return !importedIds.has(id) && !(originalId && (importedIds.has(originalId) || batchIds.has(originalId)));
+      });
       if (newDocs.length > 0) {
         _appendSubmissions(sheet, newDocs);
         SpreadsheetApp.flush(); // 確定寫入試算表後才往下刪除雲端
@@ -141,6 +220,9 @@ function syncSubmissionsFromFirestore() {
       }
     }
 
+    const props = PropertiesService.getScriptProperties();
+    props.setProperty('LAST_IMPORT_AT', String(Date.now()));
+    if (event && event.triggerUid) props.setProperty('LAST_AUTO_IMPORT_AT', String(Date.now()));
     return importedCount;
   } finally {
     lock.releaseLock();

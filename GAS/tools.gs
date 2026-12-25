@@ -1,15 +1,16 @@
 /**
- * UI 工具選單，提供給試算表管理員進行雙向解耦同步操作
- * 包含核取方塊自動觸發功能
+ * 試算表選單，以及「設定」工作表的核取方塊
  */
 
 function onOpen() {
   const ui = SpreadsheetApp.getUi();
   ui.createMenu('🚀 訪客系統管理')
-    .addItem('1. 🔼 發佈設定與題目至 Firebase (上行)', 'menuPublishToFirebase')
-    .addItem('2. 🔽 從 Firebase 匯入回覆並清空暫存 (下行)', 'menuSyncFromFirebase')
+    .addItem('1. 🌐 更新翻譯', 'menuExtractAndTranslate')
+    .addItem('2. 🔼 檢查並發佈到線上表單', 'menuPublishToFirebase')
+    .addItem('3. 🔽 立即匯入回覆', 'menuSyncFromFirebase')
     .addSeparator()
-    .addItem('3. 🌐 自動擷取文字與翻譯', 'menuExtractAndTranslate')
+    .addItem('📊 系統狀態', 'menuSystemStatus')
+    .addItem('🚦 開放／關閉表單', 'menuToggleForm')
     .addSeparator()
     .addSubMenu(ui.createMenu('⚙️ 程式更新')
       .addItem('檢查並更新程式', 'menuCheckUpdate')
@@ -18,59 +19,142 @@ function onOpen() {
 }
 
 /**
- * 監聽試算表編輯事件 (處理 B7, B8 核取方塊自動觸發)
- * 注意：為取得外部連線權限，已改名為 installedOnEdit
+ * 「設定」工作表的核取方塊：依 A 欄的名稱判斷，可以搬到任何一列，但名稱不能改
+ * 注意：為取得外部連線權限，由可安裝的觸發條件執行，請勿改名
  */
 function installedOnEdit(e) {
   if (!e || !e.range) return;
-  
+
   const sheet = e.range.getSheet();
-  if (sheet.getName() !== '設定') return;
-  
-  const row = e.range.getRow();
-  const col = e.range.getColumn();
-  const value = e.value;
-  
-  // 檢查 B7 核取方塊 -> 發佈至 Firebase
-  if (row === 7 && col === 2 && (value === "TRUE" || value === true)) {
-    e.range.setValue(false); // 取消勾選，營造按鈕感
-    menuPublishToFirebase();
-  }
-  
-  // 檢查 B8 核取方塊 -> 從 Firebase 匯入回覆
-  if (row === 8 && col === 2 && (value === "TRUE" || value === true)) {
-    e.range.setValue(false); // 取消勾選
-    menuSyncFromFirebase();
-  }
+  if (sheet.getName() !== SHEET_NAMES.CONFIG || e.range.getColumn() !== 2) return;
+  if (e.value !== 'TRUE' && e.value !== true) return;
+
+  const actions = { '資料上傳快取': menuPublishToFirebase, '填寫資料快取下載': menuSyncFromFirebase };
+  const action = actions[String(sheet.getRange(e.range.getRow(), 1).getValue()).trim()];
+  if (!action) return;
+  e.range.setValue(false); // 取消勾選，營造按鈕感
+  action();
 }
 
 /**
- * 將 Sheet (設定、題目) 轉換為 JSON 寫入 Firestore 的 /form_app/config 等路徑
+ * 檢查題目與翻譯，列出摘要，按「是」才發佈到線上表單
  */
 function menuPublishToFirebase() {
   const ui = SpreadsheetApp.getUi();
   try {
-    publishToFirestore();
-    ui.alert('發佈成功', '已成功將「設定」、「題目」與「多語翻譯」推送到 Firestore！', ui.ButtonSet.OK);
+    const content = buildFormContent();
+    let live = null;
+    try { live = fetchLiveForm(); } catch (error) { console.warn(error); }
+    const { errors, warnings } = checkFormContent(content, live);
+
+    if (errors.length > 0) {
+      ui.alert('還不能發佈，請先修正', `${_bulletList(errors)}\n\n線上表單沒有任何變動。`, ui.ButtonSet.OK);
+      return;
+    }
+
+    const payload = content.payload;
+    const languages = payload.i18n.supported_languages.filter(l => l.code !== 'zh-TW').map(l => l.label);
+    const message = [
+      `標題：${payload.config.FORM_TITLE}`,
+      `題目：${payload.schema.questions.length} 題`,
+      `語言：繁體中文${languages.map(l => `、${l}`).join('')}`,
+      `狀態：${isFormOpen_(payload.config) ? '開放填寫' : '關閉'}`
+    ];
+    if (live && JSON.stringify(live) === JSON.stringify(payload)) message.push('', '線上已經是相同的內容，不用再發佈。');
+    if (warnings.length > 0) message.push('', '⚠️ 請留意：', _bulletList(warnings));
+    message.push('', '確定要發佈嗎？訪客會立刻看到新內容。');
+    if (ui.alert('發佈前確認', message.join('\n'), ui.ButtonSet.YES_NO) !== ui.Button.YES) return;
+
+    publishForm(payload);
+    ui.alert('發佈成功', '線上表單已更新，最慢約 1 分鐘後所有訪客都會看到新內容。', ui.ButtonSet.OK);
   } catch (error) {
-    ui.alert('發佈失敗', error.toString(), ui.ButtonSet.OK);
+    ui.alert('發佈失敗', error.message, ui.ButtonSet.OK);
   }
 }
 
+function _bulletList(items) {
+  const shown = items.slice(0, 12).map(item => `• ${item}`);
+  if (items.length > shown.length) shown.push(`• …還有 ${items.length - shown.length} 項`);
+  return shown.join('\n');
+}
+
 /**
- * 將 submissions 資料拉回 Sheet (回覆紀錄) 並刪除 Firestore 暫存
+ * 立即匯入回覆（每天也會自動匯入），匯入後清除雲端暫存
  */
 function menuSyncFromFirebase() {
   const ui = SpreadsheetApp.getUi();
   try {
     const count = syncSubmissionsFromFirestore();
-    if (count > 0) {
-      ui.alert('同步成功', `已成功從 Firestore 匯入 ${count} 筆回覆紀錄，並已清空線上暫存。`, ui.ButtonSet.OK);
-    } else {
-      ui.alert('同步完成', '目前沒有新的回覆紀錄。', ui.ButtonSet.OK);
-    }
+    ui.alert('匯入完成', count > 0 ? `已匯入 ${count} 筆回覆到「${SHEET_NAMES.SUBMISSIONS}」。` : '目前沒有新的回覆。', ui.ButtonSet.OK);
   } catch (error) {
-    ui.alert('同步失敗', error.toString(), ui.ButtonSet.OK);
+    ui.alert('匯入失敗', error.message, ui.ButtonSet.OK);
+  }
+}
+
+/**
+ * 一次列出目前狀態（只讀取，不改任何東西）
+ */
+function menuSystemStatus() {
+  const ui = SpreadsheetApp.getUi();
+  const props = PropertiesService.getScriptProperties();
+  const time = key => {
+    const at = Number(props.getProperty(key) || 0);
+    return at ? Utilities.formatDate(new Date(at), 'Asia/Taipei', 'yyyy/MM/dd HH:mm') : '還沒有紀錄';
+  };
+  const lines = [];
+  const section = (title, read) => {
+    let text;
+    try { text = read(); } catch (error) { text = `⚠️ ${error.message}`; }
+    lines.push(`${title}：${text}`);
+  };
+
+  let live = null;
+  section('線上表單', () => { live = fetchLiveForm(); return isFormOpen_(live.config) ? '開放填寫' : '⚠️ 關閉中'; });
+  section('線上內容', () => {
+    if (!live) return '⚠️ 讀不到，無法比對';
+    return JSON.stringify(live) === JSON.stringify(buildFormContent().payload) ? '和試算表相同' : '⚠️ 試算表有還沒發佈的修改（剛發佈完請等 1 分鐘再看）';
+  });
+  section('翻譯', () => {
+    const missing = buildFormContent().missing;
+    const labels = Object.keys(missing);
+    return labels.length === 0 ? '沒有缺漏' : `⚠️ 有缺漏：${labels.map(l => `${l} ${missing[l].length} 段`).join('、')}`;
+  });
+  section('上次發佈', () => time('LAST_PUBLISH_AT'));
+  lines.push('');
+  section('雲端待匯入', () => {
+    const response = callFirestore('submissions?pageSize=300&mask.fieldPaths=__name__', 'GET');
+    return `${(response.documents || []).length} 筆${response.nextPageToken ? '以上' : ''}`;
+  });
+  section('上次匯入', () => time('LAST_IMPORT_AT'));
+  section('每日自動匯入', () => {
+    const at = Number(props.getProperty('LAST_AUTO_IMPORT_AT') || 0);
+    if (!at) return '還沒有紀錄（第一次自動執行後才會顯示）';
+    const isLate = Date.now() - at > 26 * 60 * 60 * 1000;
+    return time('LAST_AUTO_IMPORT_AT') + (isLate ? '\n⚠️ 超過一天沒有自動匯入，請檢查 Apps Script 的「觸發條件」和「執行項目」。' : '');
+  });
+  lines.push('');
+  section('發佈金鑰', () => props.getProperty(PUBLISH_KEY_PROPERTY) ? '已設定' : '⚠️ 沒有設定');
+  section('程式版本', () => props.getProperty('SYNC_VERSION') || '沒有紀錄，請執行「檢查並更新程式」');
+
+  ui.alert('系統狀態', lines.join('\n'), ui.ButtonSet.OK);
+}
+
+/**
+ * 開放或關閉線上表單，不影響題目
+ */
+function menuToggleForm() {
+  const ui = SpreadsheetApp.getUi();
+  try {
+    const isOpen = isFormOpen_(fetchLiveForm().config);
+    const message = isOpen
+      ? '線上表單目前「開放填寫」。\n\n要關閉嗎？關閉後訪客會看到「表單目前尚未開放填寫」。'
+      : '線上表單目前「關閉」。\n\n要開放填寫嗎？';
+    if (ui.alert('開放／關閉表單', `${message}\n題目和翻譯不會變動。`, ui.ButtonSet.YES_NO) !== ui.Button.YES) return;
+
+    setFormOpen(!isOpen);
+    ui.alert(isOpen ? '表單已關閉' : '表單已開放', '最慢約 1 分鐘後生效。', ui.ButtonSet.OK);
+  } catch (error) {
+    ui.alert('沒有變更', error.message, ui.ButtonSet.OK);
   }
 }
 

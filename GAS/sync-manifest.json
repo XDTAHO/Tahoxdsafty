@@ -1,6 +1,6 @@
 {
-  "version": "R04",
-  "notes": "可以直接從試算表選單檢查、更新與退回程式。",
+  "version": "R05",
+  "notes": "新選單：發佈前先檢查並確認、系統狀態、開放／關閉表單；「設定」只公開必要項目。",
   "files": [
     { "name": "MAIN", "path": "GAS/MAIN.gs" },
     { "name": "SETUP", "path": "GAS/SETUP.gs" },

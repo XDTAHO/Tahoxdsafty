@@ -3,6 +3,20 @@
  * 負責自動擷取設定與題目的文字，並呼叫 Google Translate 補齊未翻譯的欄位
  */
 
+// 網頁本身的文字；和 index.html 裡 t('…') 的文字必須完全相同
+const UI_TEXTS = [
+  '確認提交',
+  '提交成功！',
+  '填寫下一份',
+  '正在儲存中...',
+  '寫入失敗：',
+  '您尚有必填欄位未完成，請檢查帶有 * 記號的項目！',
+  '電子郵件格式不正確，請檢查！',
+  '目前網路連線不穩或已斷線，請確認網路狀態後再提交！',
+  '網路不穩，資料還沒送出。請不要關閉這個頁面，連線恢復後會自動送出。',
+  '您提交的太頻繁了！為保護系統，請稍候 30 秒再試。'
+];
+
 function extractAndTranslate() {
   const startTime = Date.now();
   const MAX_EXECUTION_TIME = 4.5 * 60 * 1000; // 4.5 分鐘安全限制 (GAS 上限為 6 分鐘)
@@ -14,7 +28,7 @@ function extractAndTranslate() {
   const i18nSheet = ss.getSheetByName(SHEET_NAMES.I18N);
 
   // 1. 收集需要翻譯的文字 (使用 Set 來過濾重複文字)
-  const textSet = new Set();
+  const textSet = new Set(UI_TEXTS);
 
   // 1a. 從 Config 收集 (提取主副標題、成功訊息等)
   const configData = configSheet.getDataRange().getValues();
@@ -34,7 +48,7 @@ function extractAndTranslate() {
 
     const options = schemaData[i][4];
     if (options) {
-      options.split('|').forEach(opt => {
+      String(options).split('|').forEach(opt => {
         if (opt.trim()) textSet.add(opt.trim());
       });
     }
