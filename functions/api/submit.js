@@ -27,6 +27,9 @@ export async function onRequest({ request, env }) {
   if (!data || typeof data !== "object" || !/^\d{8}-[A-Z2-9]{8}$/.test(data.id)) return reply(400, { code: "invalid" });
 
   if (!env.FIREBASE_SERVICE_ACCOUNT) return reply(503, { code: "not-configured" });
+  // 登入資料庫和下面的檢查同時進行，減少等待
+  const login = getAccessToken(env).then((accessToken) => ({ accessToken }), (error) => ({ error }));
+
   const form = JSON.parse((await env.KV_BINDING.get(PAYLOAD_KEY)) || "null");
   if (!form) return reply(503, { code: "not-configured" });
 
@@ -35,10 +38,8 @@ export async function onRequest({ request, env }) {
   if (!answers) return reply(400, { code: "changed" });
   if (hasTurnstile(env) && !(await isHuman(env, data.token, request))) return reply(403, { code: "captcha" });
 
-  let accessToken;
-  try {
-    accessToken = await getAccessToken(env);
-  } catch (error) {
+  const { accessToken, error } = await login;
+  if (error) {
     console.error("access token", error.message);
     return error.isNetwork ? reply(502, { code: "retry" }) : reply(503, { code: "not-configured" });
   }

@@ -3,26 +3,22 @@
  * 負責自動擷取設定與題目的文字，並呼叫 Google Translate 補齊未翻譯的欄位
  */
 
-// 網頁本身的文字；和 index.html 裡 t('…') 的文字必須完全相同
-const UI_TEXTS = [
-  '確認提交',
-  '提交成功！',
-  '填寫下一份',
-  '正在儲存中...',
-  '寫入失敗：',
-  '您尚有必填欄位未完成，請檢查帶有 * 記號的項目！',
-  '電子郵件格式不正確，請檢查！',
-  '目前網路連線不穩或已斷線，請確認網路狀態後再提交！',
-  '網路不穩，資料還沒送出。請不要關閉這個頁面，連線恢復後會自動送出。',
-  '您提交的太頻繁了！為保護系統，請稍候 30 秒再試。',
-  '驗證沒有通過，請重新整理頁面後再試一次。',
-  '表單內容已更新，請重新整理頁面後再填寫一次。',
-  '表單已關閉，無法送出。',
-  '姓名',
-  '填寫時間',
-  '紀錄編號',
-  '可截圖保存此畫面，供現場人員確認。'
-];
+/**
+ * 網頁本身的文字（按鈕、提示訊息）與內建翻譯，來源是網站的 ui-text.json：{ 中文: { 語言代碼: 翻譯 } }
+ * 讀不到時回傳空物件，只處理題目的翻譯
+ */
+let uiTextsCache_ = null;
+function getUiTexts() {
+  if (uiTextsCache_) return uiTextsCache_;
+  try {
+    const response = UrlFetchApp.fetch(WORKER_URL.replace('/api/form', '/ui-text.json'), { muteHttpExceptions: true });
+    uiTextsCache_ = response.getResponseCode() === 200 ? JSON.parse(response.getContentText()) : {};
+  } catch (error) {
+    console.warn('讀不到 ui-text.json:', error);
+    uiTextsCache_ = {};
+  }
+  return uiTextsCache_;
+}
 
 function extractAndTranslate() {
   const startTime = Date.now();
@@ -35,7 +31,8 @@ function extractAndTranslate() {
   const i18nSheet = ss.getSheetByName(SHEET_NAMES.I18N);
 
   // 1. 收集需要翻譯的文字 (使用 Set 來過濾重複文字)
-  const textSet = new Set(UI_TEXTS);
+  const uiTexts = getUiTexts();
+  const textSet = new Set(Object.keys(uiTexts));
 
   // 1a. 從 Config 收集 (提取主副標題、成功訊息等)
   const configData = configSheet.getDataRange().getValues();
@@ -134,6 +131,16 @@ function extractAndTranslate() {
     for (let r = 3; r < i18nData.length; r++) {
       const originalText = String(i18nData[r][0]).trim();
       if (!originalText) continue;
+
+      // 網頁本身的文字使用內建翻譯，不用機器翻譯
+      const builtIn = uiTexts[originalText] && uiTexts[originalText][targetLangCode];
+      if (builtIn) {
+        if (i18nData[r][c] !== builtIn) {
+          i18nData[r][c] = builtIn;
+          translatedCount++;
+        }
+        continue;
+      }
 
       // 若該儲存格為空或標記為 TIMEOUT，則進行翻譯
       if (!i18nData[r][c] || i18nData[r][c] === 'TIMEOUT') {

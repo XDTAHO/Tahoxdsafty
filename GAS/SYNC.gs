@@ -53,7 +53,8 @@ function buildFormContent() {
   // 3. 多語翻譯：第 2 列是語言代碼、第 3 列是語言名稱、第 4 列起是 A 欄原文與各語言翻譯
   const i18n = { supported_languages: [] };
   const missing = {};
-  const usedTexts = new Set([...UI_TEXTS, config.FORM_TITLE, config.FORM_SUBTITLE, config.SUCCESS_MSG].filter(Boolean).map(String));
+  const uiTexts = getUiTexts();
+  const usedTexts = new Set([...Object.keys(uiTexts), config.FORM_TITLE, config.FORM_SUBTITLE, config.SUCCESS_MSG].filter(Boolean).map(String));
   questions.forEach(q => [q.label, ...q.options.split('|').map(o => o.trim())].filter(Boolean).forEach(text => usedTexts.add(text)));
 
   const i18nSheet = ss.getSheetByName(SHEET_NAMES.I18N);
@@ -75,7 +76,7 @@ function buildFormContent() {
     i18n.supported_languages.push({ code: code, label: label });
     i18n[`dict_${code}`] = JSON.stringify(dict);
     if (code !== 'zh-TW') {
-      const lacking = Array.from(usedTexts).filter(text => !translated.has(text));
+      const lacking = Array.from(usedTexts).filter(text => !translated.has(text) && !(uiTexts[text] && uiTexts[text][code]));
       if (lacking.length > 0) missing[label] = lacking;
     }
   }

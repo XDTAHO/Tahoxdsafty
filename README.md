@@ -6,6 +6,7 @@
 |---|---|
 | `index.html` | 表單網頁，讀取題目、把回覆送到 `/api/submit` |
 | `tailwind.css` | 網頁樣式，由 `index.html` 產生，請勿手動修改 |
+| `ui-text.json` | 按鈕與提示訊息的翻譯；中文要和 `index.html` 裡 `t('…')` 的文字完全相同 |
 | `functions/api/form.js` | Cloudflare Pages Function `/api/form`：提供題目，並接收試算表發佈的新題目。只接受從正式網址發佈；換網址時要同時改這裡的 `PRODUCTION_HOST` 和 `GAS/SYNC.gs` 的 `WORKER_URL` |
 | `functions/api/submit.js` | Cloudflare Pages Function `/api/submit`：檢查回覆（機器人驗證、題目、選項、長度），通過後寫入 Firestore |
 | `GAS/` | 試算表的 Apps Script 程式，說明見 [GAS/README.md](GAS/README.md) |
