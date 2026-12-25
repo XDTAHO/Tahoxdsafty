@@ -10,6 +10,10 @@ function onOpen() {
     .addItem('2. 🔽 從 Firebase 匯入回覆並清空暫存 (下行)', 'menuSyncFromFirebase')
     .addSeparator()
     .addItem('3. 🌐 自動擷取文字與翻譯', 'menuExtractAndTranslate')
+    .addSeparator()
+    .addSubMenu(ui.createMenu('⚙️ 程式更新')
+      .addItem('檢查並更新程式', 'menuCheckUpdate')
+      .addItem('退回上一版程式', 'menuRestoreBackup'))
     .addToUi();
 }
 
@@ -80,5 +84,61 @@ function menuExtractAndTranslate() {
     ui.alert('翻譯完成', `成功處理並自動翻譯了 ${counts} 筆遺漏的文字！\n(已存在的翻譯不會被覆蓋，請至「多語翻譯」工作表檢查)`, ui.ButtonSet.OK);
   } catch (error) {
     ui.alert('翻譯失敗', error.toString(), ui.ButtonSet.OK);
+  }
+}
+
+/**
+ * 檢查 GitHub 有沒有新版程式；有的話列出更新內容，按「是」才更新（更新前自動備份）
+ */
+function menuCheckUpdate() {
+  const ui = SpreadsheetApp.getUi();
+  try {
+    const r = checkRepoUpdate();
+
+    if (r.problems.length > 0) {
+      ui.alert('目前不能更新', `${r.problems.map(p => `• ${p}`).join('\n')}\n\n沒有改動任何東西。`, ui.ButtonSet.OK);
+      return;
+    }
+    if (r.changes.length === 0) {
+      const delay = r.isLatest ? '' : '\n\n（目前讀不到 GitHub 最新的紀錄。如果剛剛才合併，請 5 分鐘後再檢查一次。）';
+      ui.alert('程式已是最新版', `目前版本：${r.version}${delay}`, ui.ButtonSet.OK);
+      return;
+    }
+
+    const message = [
+      `目前版本：${r.current || '（沒有紀錄）'}`,
+      `新版本：${r.version}`
+    ];
+    if (r.notes) message.push(`更新內容：${r.notes}`);
+    message.push('', '會更新的檔案：', ...r.changes.map(c => `• ${c.name}：${c.summary}`));
+    if (r.current === r.version) message.push('', '⚠️ 版本編號相同，但程式內容不同，可能有人直接改過程式。請先確認原因再更新。');
+    message.push('', '更新前會自動備份，試算表的資料與設定不受影響。', '現在要更新嗎？');
+    if (ui.alert('有新版程式', message.join('\n'), ui.ButtonSet.YES_NO) !== ui.Button.YES) return;
+
+    const done = applyRepoUpdate();
+    ui.alert('更新完成', `已更新為 ${done.version}，更新前的程式已備份為版本 ${done.backup}。\n\n請重新整理試算表網頁，選單才會換成新版。`, ui.ButtonSet.OK);
+  } catch (error) {
+    ui.alert('更新沒有完成', error.message, ui.ButtonSet.OK);
+  }
+}
+
+/**
+ * 換回上一次更新前的程式備份
+ */
+function menuRestoreBackup() {
+  const ui = SpreadsheetApp.getUi();
+  try {
+    const backup = repoSyncLastBackup_();
+    const message = [`會把程式換回版本 ${backup.number}（${backup.description}）。`, '試算表的資料與設定不受影響。'];
+    if (!backup.files.some(f => /function\s+menuCheckUpdate\b/.test(f.source))) {
+      message.push('', '⚠️ 這份備份還沒有「程式更新」選單。退回後要更新，必須到 Apps Script 編輯器執行 checkRepoUpdate 和 applyRepoUpdate。');
+    }
+    message.push('', '確定要退回嗎？');
+    if (ui.alert('退回上一版程式', message.join('\n'), ui.ButtonSet.YES_NO) !== ui.Button.YES) return;
+
+    restoreLastBackup();
+    ui.alert('已退回上一版', `程式已換回版本 ${backup.number}。\n\n請重新整理試算表網頁。`, ui.ButtonSet.OK);
+  } catch (error) {
+    ui.alert('退回沒有完成', error.message, ui.ButtonSet.OK);
   }
 }
