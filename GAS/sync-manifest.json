@@ -1,10 +1,10 @@
 {
   "files": [
-    { "name": "MAIN", "path": "GAS/MAIN.gs.txt" },
+    { "name": "MAIN", "path": "GAS/MAIN.gs" },
     { "name": "SETUP", "path": "GAS/SETUP.gs" },
-    { "name": "SYNC", "path": "GAS/SYNC.gs.txt" },
-    { "name": "I18N", "path": "GAS/I18N.gs.txt" },
-    { "name": "tools", "path": "GAS/tools.gs.txt" },
+    { "name": "SYNC", "path": "GAS/SYNC.gs" },
+    { "name": "I18N", "path": "GAS/I18N.gs" },
+    { "name": "tools", "path": "GAS/tools.gs" },
     { "name": "RepoSync", "path": "GAS/RepoSync.gs" }
   ],
   "keep": []
