@@ -175,7 +175,7 @@ function menuExtractAndTranslate() {
   const ui = SpreadsheetApp.getUi();
   try {
     const counts = extractAndTranslate();
-    ui.alert('翻譯完成', `成功處理並自動翻譯了 ${counts} 筆遺漏的文字！\n(已存在的翻譯不會被覆蓋，請至「多語翻譯」工作表檢查)`, ui.ButtonSet.OK);
+    ui.alert('翻譯完成', `已補上或更新 ${counts} 筆翻譯，請到「多語翻譯」工作表檢查。\n\n題目已有的翻譯不會被覆蓋；按鈕與提示訊息使用系統內建的翻譯。`, ui.ButtonSet.OK);
   } catch (error) {
     ui.alert('翻譯失敗', error.toString(), ui.ButtonSet.OK);
   }
