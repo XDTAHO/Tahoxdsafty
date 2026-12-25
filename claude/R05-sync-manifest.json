@@ -1,0 +1,13 @@
+{
+  "version": "R05",
+  "notes": "新選單：發佈前先檢查並確認、系統狀態、開放／關閉表單；「設定」只公開必要項目。",
+  "files": [
+    { "name": "MAIN", "path": "GAS/MAIN.gs" },
+    { "name": "SETUP", "path": "GAS/SETUP.gs" },
+    { "name": "SYNC", "path": "GAS/SYNC.gs" },
+    { "name": "I18N", "path": "GAS/I18N.gs" },
+    { "name": "tools", "path": "GAS/tools.gs" },
+    { "name": "RepoSync", "path": "GAS/RepoSync.gs" }
+  ],
+  "keep": []
+}
