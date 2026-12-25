@@ -1,0 +1,13 @@
+{
+  "version": "R04",
+  "notes": "可以直接從試算表選單檢查、更新與退回程式。",
+  "files": [
+    { "name": "MAIN", "path": "GAS/MAIN.gs" },
+    { "name": "SETUP", "path": "GAS/SETUP.gs" },
+    { "name": "SYNC", "path": "GAS/SYNC.gs" },
+    { "name": "I18N", "path": "GAS/I18N.gs" },
+    { "name": "tools", "path": "GAS/tools.gs" },
+    { "name": "RepoSync", "path": "GAS/RepoSync.gs" }
+  ],
+  "keep": []
+}
