@@ -5,9 +5,6 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>新店廠風險危害告知系統</title>
   
-  <link rel="preconnect" href="https://firestore.googleapis.com">
-  <link rel="preconnect" href="https://www.gstatic.com" crossorigin>
-  <script src="https://cdn.tailwindcss.com"></script>
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
   
   <style>
@@ -42,6 +39,7 @@
     .custom-input:checked + .custom-label-emerald .icon-unchecked { display: none !important; }
     .custom-input:checked + .custom-label-emerald .icon-checked { display: inline-block !important; }
   </style>
+  <link rel="stylesheet" href="/tailwind.css">
 </head>
 <!-- 【修復 2】將 min-h-screen 改為 min-h-[100dvh]，完美解決 iOS Safari 底部被遮擋的問題 -->
 <body class="bg-slate-200 min-h-[100dvh] p-2 md:p-8 text-slate-800 relative">
@@ -75,6 +73,8 @@
 
         <p id="submitNotice" role="alert" class="hidden bg-amber-50 border-2 border-amber-400 text-amber-900 font-bold rounded-xl p-4 text-sm md:text-lg text-center leading-relaxed"></p>
 
+        <div id="turnstileBox" class="flex justify-center"></div>
+
         <button type="submit" id="submitBtn" class="w-full bg-blue-800 hover:bg-black text-white font-black py-4 md:py-6 rounded-xl md:rounded-3xl shadow-lg md:shadow-2xl text-lg md:text-2xl transition-all flex justify-center items-center">
           <span id="submitBtnText">確認提交</span>
         </button>
@@ -88,29 +88,20 @@
       </div>
       <h2 id="successTitle" class="text-2xl md:text-4xl font-black text-slate-800">提交成功！</h2>
       <p id="successText" class="text-sm md:text-base text-slate-500 font-bold uppercase tracking-wide">Submission Successful</p>
+      <dl id="receipt" class="max-w-md mx-auto text-left bg-emerald-50 border-2 border-emerald-300 rounded-xl p-4 md:p-6 space-y-2 md:space-y-3">
+        <div id="receiptNameRow"><dt id="receiptNameLabel" class="text-xs md:text-sm text-slate-500 font-bold"></dt><dd id="receiptName" class="text-xl md:text-2xl font-black text-slate-800 break-words"></dd></div>
+        <div><dt id="receiptTimeLabel" class="text-xs md:text-sm text-slate-500 font-bold"></dt><dd id="receiptTime" class="text-xl md:text-2xl font-black text-slate-800"></dd></div>
+        <div><dt id="receiptIdLabel" class="text-xs md:text-sm text-slate-500 font-bold"></dt><dd id="receiptId" class="text-base md:text-lg font-bold text-slate-800"></dd></div>
+      </dl>
+      <p id="receiptHint" class="text-sm md:text-base text-slate-600 font-bold"></p>
       <button type="button" id="resetBtn" class="bg-blue-800 hover:bg-blue-900 text-white font-black py-3 md:py-4 px-8 md:px-12 rounded-xl md:rounded-2xl shadow-lg transition-all active:scale-95 text-sm md:text-base mt-2">
         <span id="resetBtnText">填寫下一份</span>
       </button>
     </div>
   </div>
 
-  <!-- Firebase 與核心邏輯 -->
+  <!-- 核心邏輯 -->
   <script type="module">
-    import { initializeApp } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-app.js";
-    import { getFirestore, doc, collection, setDoc, serverTimestamp } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-firestore-lite.js";
-
-    const firebaseConfig = {
-      apiKey: "AIzaSyDwAD3O6uNDWQoNITdeOEc4LqfLKC_IZRQ",
-      authDomain: "tahoxdsafty.firebaseapp.com",
-      projectId: "tahoxdsafty",
-      storageBucket: "tahoxdsafty.firebasestorage.app",
-      messagingSenderId: "863527866169",
-      appId: "1:863527866169:web:eade7a0a7cfccf1be3a2e8"
-    };
-
-    const app = initializeApp(firebaseConfig);
-    const db = getFirestore(app);
-
     const form = document.getElementById('safetyForm');
     const submitBtn = document.getElementById('submitBtn');
 
@@ -121,6 +112,8 @@
     let i18nDicts = {}; 
     let isSubmitting = false;
     let isWaitingForNetwork = false;
+    let formVersion = '';
+    let turnstileSiteKey = '';
 
     const saveFormData = () => {
       const formData = new FormData(form);
@@ -234,6 +227,10 @@
       
       document.getElementById('successTitle').innerText = t('提交成功！');
       document.getElementById('resetBtnText').innerText = t('填寫下一份');
+      document.getElementById('receiptNameLabel').innerText = t('姓名');
+      document.getElementById('receiptTimeLabel').innerText = t('填寫時間');
+      document.getElementById('receiptIdLabel').innerText = t('紀錄編號');
+      document.getElementById('receiptHint').innerText = t('可截圖保存此畫面，供現場人員確認。');
     }
 
     const WORKER_URL = '/api/form'; 
@@ -243,6 +240,8 @@
         const response = await fetch(WORKER_URL);
         if (!response.ok) throw new Error("無法取得設定");
         const data = await response.json();
+        formVersion = data.version || '';
+        turnstileSiteKey = response.headers.get('X-Turnstile-Site-Key') || '';
 
         configDataCache = data.config || {};
         schemaQuestions = data.schema?.questions || [];
@@ -273,6 +272,7 @@
 
         document.getElementById('loadingOverlay').classList.add('hidden');
         document.getElementById('safetyForm').classList.remove('hidden');
+        loadTurnstile();
 
       } catch (error) {
         console.error("初始化錯誤:", error);
@@ -392,34 +392,108 @@
       }
     });
 
-    // 伺服器明確拒絕時的代碼；其他情況（逾時、斷線）都視為還沒送出，會再重試
-    const REJECTED = ['permission-denied', 'already-exists', 'invalid-argument', 'not-found', 'unauthenticated', 'failed-precondition', 'resource-exhausted', 'out-of-range', 'unimplemented'];
-    const ATTEMPT_TIMEOUT_MS = 12000;
+    const ATTEMPT_TIMEOUT_MS = 15000;
     const RETRY_WAIT_MS = 4000;
     const wait = (ms) => new Promise(resolve => setTimeout(resolve, ms));
 
-    // 送出一筆回覆，直到伺服器確認收到為止
-    async function saveSubmission(data) {
-      let ref = doc(collection(db, 'submissions'));
-      let hadNoAnswer = false; // 同一個編號曾經送出但沒收到回應，伺服器其實可能已經存好
-      let isResent = false;
+    // ---- 機器人驗證（Cloudflare Turnstile）：多數訪客不會看到任何畫面 ----
+    let turnstileLoading = null;
+    let turnstileWidget = null;
+    let turnstileDone = () => {};
 
-      while (true) {
+    function loadTurnstile() {
+      if (!turnstileSiteKey) return Promise.resolve(false);
+      turnstileLoading = turnstileLoading || new Promise(resolve => {
+        const script = document.createElement('script');
+        script.src = 'https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit';
+        script.onload = () => resolve(true);
+        script.onerror = () => { turnstileLoading = null; script.remove(); resolve(false); };
+        document.head.appendChild(script);
+      });
+      return turnstileLoading;
+    }
+
+    // 每次送出都要新的驗證碼；拿不到時回傳空字串，由伺服器決定是否接受
+    async function getTurnstileToken() {
+      if (!turnstileSiteKey) return '';
+      const isLoaded = await Promise.race([loadTurnstile(), wait(10000).then(() => false)]);
+      if (!isLoaded) return '';
+      const token = new Promise(resolve => { turnstileDone = resolve; });
+      const box = document.getElementById('turnstileBox');
+      try {
+        if (turnstileWidget === null) turnstileWidget = turnstile.render(box, {
+          sitekey: turnstileSiteKey,
+          execution: 'execute',
+          appearance: 'interaction-only',
+          callback: (value) => turnstileDone(value),
+          'error-callback': () => { turnstileDone(''); return true; },
+          'timeout-callback': () => turnstileDone(''),
+          'before-interactive-callback': () => box.scrollIntoView({ behavior: 'smooth', block: 'center' })
+        });
+        else turnstile.reset(turnstileWidget);
+        turnstile.execute(turnstileWidget);
+      } catch (error) {
+        console.error('機器人驗證無法啟動:', error); // 例如網站金鑰填錯
+        return '';
+      }
+      return Promise.race([token, wait(90000).then(() => '')]);
+    }
+
+    // ---- 送出 ----
+    class RejectedError extends Error {} // 伺服器明確拒絕，不再重試；message 是原因代碼
+
+    // 紀錄編號：日期 + 8 碼亂數（不含容易看錯的 0、1、I、L、O）
+    function createSubmissionId() {
+      const date = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Taipei', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date()).replace(/\D/g, '');
+      const letters = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
+      return date + '-' + Array.from(crypto.getRandomValues(new Uint8Array(8)), n => letters[n % letters.length]).join('');
+    }
+
+    // 送一次；成功回傳儲存時間
+    async function sendOnce(submission, attempt) {
+      const token = await getTurnstileToken();
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), ATTEMPT_TIMEOUT_MS);
+      let response, result;
+      try {
+        response = await fetch('/api/submit', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ...submission, token }), signal: controller.signal });
+        result = await response.json();
+      } finally {
+        clearTimeout(timer);
+      }
+      if (response.ok) return result.savedAt;
+      if (result.code === 'not-configured') return saveDirectly(submission, attempt);
+      if (response.status < 500) throw new RejectedError(result.code);
+      throw new Error(result.code);
+    }
+
+    // 備援：伺服器端還沒設定好時，沿用原本直接寫入 Firestore 的方式。設定完成並關閉 Firestore 規則後就不會用到
+    async function saveDirectly({ id, lang, version, answers }, attempt) {
+      const { initializeApp, getApps } = await import('https://www.gstatic.com/firebasejs/10.8.0/firebase-app.js');
+      const { getFirestore, doc, setDoc, serverTimestamp } = await import('https://www.gstatic.com/firebasejs/10.8.0/firebase-firestore-lite.js');
+      const app = getApps()[0] || initializeApp({ apiKey: 'AIzaSyDwAD3O6uNDWQoNITdeOEc4LqfLKC_IZRQ', projectId: 'tahoxdsafty' });
+      const data = { createdAt: serverTimestamp(), submitterEmail: 'anonymous', lang, form_version: version };
+      for (const [key, value] of Object.entries(answers)) data[key] = Array.isArray(value) ? value.join(', ') : value;
+      const save = (docId) => Promise.race([setDoc(doc(getFirestore(app), 'submissions', docId), data), wait(ATTEMPT_TIMEOUT_MS).then(() => { throw new Error('timeout'); })]);
+      try {
+        await save(id);
+      } catch (error) {
+        if (error.code !== 'permission-denied') throw error;
+        if (attempt === 1) throw new RejectedError(error.code);
+        // 不是第一次送：可能上一次已存好，只是沒收到回應。改用「編號-2」再送，匯入時會排除重複
+        await save(id + '-2').catch(e => { throw e.code === 'permission-denied' ? new RejectedError(e.code) : e; });
+      }
+      return new Date().toISOString();
+    }
+
+    // 送到伺服器確認收到為止；同一筆固定用同一個編號，重送不會重複
+    async function saveSubmission(submission) {
+      for (let attempt = 1; ; attempt++) {
         try {
-          await Promise.race([setDoc(ref, data), wait(ATTEMPT_TIMEOUT_MS).then(() => { throw new Error('timeout'); })]);
-          return;
+          return await sendOnce(submission, attempt);
         } catch (error) {
-          if (REJECTED.includes(error.code)) {
-            const maybeSaved = hadNoAnswer && !isResent && ['permission-denied', 'already-exists'].includes(error.code);
-            if (!maybeSaved) throw error;
-            // 規則不允許覆寫，被拒絕可能是因為上一次已存好。改用「原編號-2」再送，匯入時會排除重複的那一筆
-            ref = doc(db, 'submissions', ref.id + '-2');
-            isResent = true;
-            hadNoAnswer = false;
-            continue;
-          }
+          if (error instanceof RejectedError) throw error;
           console.warn('尚未送出，稍後重試:', error);
-          hadNoAnswer = true;
           if (!isWaitingForNetwork) {
             isWaitingForNetwork = true;
             updateSubmitUI();
@@ -428,6 +502,20 @@
           await wait(RETRY_WAIT_MS);
         }
       }
+    }
+
+    const rejectedMessage = (code) => ({
+      captcha: t('驗證沒有通過，請重新整理頁面後再試一次。'),
+      changed: t('表單內容已更新，請重新整理頁面後再填寫一次。'),
+      closed: t('表單已關閉，無法送出。')
+    }[code] || t('寫入失敗：') + code);
+
+    function showReceipt(submission, savedAt) {
+      const name = submission.answers.name || '';
+      document.getElementById('receiptNameRow').classList.toggle('hidden', !name);
+      document.getElementById('receiptName').textContent = name;
+      document.getElementById('receiptTime').textContent = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Taipei', dateStyle: 'short', timeStyle: 'short' }).format(new Date(savedAt)).replace(/-/g, '/');
+      document.getElementById('receiptId').textContent = submission.id;
     }
 
     window.addEventListener('beforeunload', (e) => {
@@ -455,21 +543,20 @@
       updateSubmitUI();
 
       const formData = new FormData(form);
-      const submissionData = { 
-        createdAt: serverTimestamp(),
-        submitterEmail: 'anonymous', // 移除登入機制後，紀錄為匿名
+      const answers = {};
+      schemaQuestions.forEach(q => {
+        answers[q.id] = q.type === 'checkbox' ? formData.getAll(q.id) : (formData.get(q.id) || "");
+      });
+      const submission = {
+        id: createSubmissionId(),
+        lang: supportedLangs.find(l => l.code === currentLang).label,
+        version: formVersion,
+        answers
       };
 
-      schemaQuestions.forEach(q => {
-        if (q.type === 'checkbox') {
-          submissionData[q.id] = formData.getAll(q.id).join(", ");
-        } else {
-          submissionData[q.id] = formData.get(q.id) || "";
-        }
-      });
-
       try {
-        await saveSubmission(submissionData);
+        const savedAt = await saveSubmission(submission);
+        showReceipt(submission, savedAt);
         sessionStorage.removeItem('visitorFormData'); 
         
         // 成功後記錄時間，啟動防洗版機制
@@ -480,7 +567,7 @@
         window.scrollTo({ top: 0, behavior: 'smooth' });
       } catch (error) {
         console.error("寫入錯誤:", error);
-        alert(t('寫入失敗：') + error.message);
+        alert(rejectedMessage(error.message));
       } finally {
         isSubmitting = false;
         isWaitingForNetwork = false;
