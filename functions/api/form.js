@@ -1,4 +1,12 @@
 // Cloudflare Pages Functions
+
+// 只有正式網址可以發佈，預覽與其他部署網址一律拒絕
+const PRODUCTION_HOST = "tahoxdsafty.pages.dev";
+
+// 表單內容在 KV 的名稱；新名稱還沒有內容時（尚未重新發佈）先沿用舊名稱
+const PAYLOAD_KEY = "form_payload_v2";
+const OLD_PAYLOAD_KEY = "form_payload";
+
 export async function onRequest(context) {
   const { request, env } = context;
 
@@ -17,7 +25,7 @@ export async function onRequest(context) {
   }
 
   if (request.method === "GET") {
-    const data = await env.KV_BINDING.get("form_payload");
+    const data = (await env.KV_BINDING.get(PAYLOAD_KEY)) || (await env.KV_BINDING.get(OLD_PAYLOAD_KEY));
     return new Response(data || "{}", {
       headers: { ...corsHeaders, "Content-Type": "application/json" }
     });
@@ -25,13 +33,14 @@ export async function onRequest(context) {
 
   if (request.method === "POST") {
     const auth = request.headers.get("Authorization");
-    
-    if (auth !== `Bearer ${env.CF_API_KEY}`) {
+    const isProduction = new URL(request.url).hostname === PRODUCTION_HOST;
+
+    if (!isProduction || !env.CF_API_KEY || auth !== `Bearer ${env.CF_API_KEY}`) {
       return new Response("Unauthorized", { status: 401, headers: corsHeaders });
     }
 
     const body = await request.text();
-    await env.KV_BINDING.put("form_payload", body);
+    await env.KV_BINDING.put(PAYLOAD_KEY, body);
     return new Response("發佈成功！", { headers: corsHeaders });
   }
 
