@@ -27,7 +27,8 @@ export async function onRequest(context) {
   if (request.method === "GET") {
     const data = (await env.KV_BINDING.get(PAYLOAD_KEY)) || (await env.KV_BINDING.get(OLD_PAYLOAD_KEY));
     return new Response(data || "{}", {
-      headers: { ...corsHeaders, "Content-Type": "application/json" }
+      // Turnstile 的網站金鑰是公開資訊；網站金鑰和密鑰都設定好才啟用機器人驗證
+      headers: { ...corsHeaders, "Content-Type": "application/json", "X-Turnstile-Site-Key": (env.TURNSTILE_SECRET_KEY && env.TURNSTILE_SITE_KEY) || "" }
     });
   }
 

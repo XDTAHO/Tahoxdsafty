@@ -60,13 +60,15 @@ function menuPublishToFirebase() {
       `語言：繁體中文${languages.map(l => `、${l}`).join('')}`,
       `狀態：${isFormOpen_(payload.config) ? '開放填寫' : '關閉'}`
     ];
-    if (live && JSON.stringify(live) === JSON.stringify(payload)) message.push('', '線上已經是相同的內容，不用再發佈。');
+    if (live && live.version && isSameContent(live, payload)) message.push('', '線上已經是相同的內容，不用再發佈。');
     if (warnings.length > 0) message.push('', '⚠️ 請留意：', _bulletList(warnings));
     message.push('', '確定要發佈嗎？訪客會立刻看到新內容。');
     if (ui.alert('發佈前確認', message.join('\n'), ui.ButtonSet.YES_NO) !== ui.Button.YES) return;
 
-    publishForm(payload);
-    ui.alert('發佈成功', '線上表單已更新，最慢約 1 分鐘後所有訪客都會看到新內容。', ui.ButtonSet.OK);
+    const version = publishNewVersion(payload);
+    let logResult = `完整內容已存到「${PUBLISH_LOG_SHEET}」工作表。`;
+    try { logPublish(version, payload); } catch (error) { logResult = `⚠️ 「${PUBLISH_LOG_SHEET}」沒有寫入：${error.message}`; }
+    ui.alert('發佈成功', `線上表單已更新為版本 ${version}，最慢約 1 分鐘後所有訪客都會看到新內容。\n\n${logResult}`, ui.ButtonSet.OK);
   } catch (error) {
     ui.alert('發佈失敗', error.message, ui.ButtonSet.OK);
   }
@@ -112,14 +114,20 @@ function menuSystemStatus() {
   section('線上表單', () => { live = fetchLiveForm(); return isFormOpen_(live.config) ? '開放填寫' : '⚠️ 關閉中'; });
   section('線上內容', () => {
     if (!live) return '⚠️ 讀不到，無法比對';
-    return JSON.stringify(live) === JSON.stringify(buildFormContent().payload) ? '和試算表相同' : '⚠️ 試算表有還沒發佈的修改（剛發佈完請等 1 分鐘再看）';
+    return isSameContent(live, buildFormContent().payload) ? '和試算表相同' : '⚠️ 試算表有還沒發佈的修改（剛發佈完請等 1 分鐘再看）';
   });
   section('翻譯', () => {
     const missing = buildFormContent().missing;
     const labels = Object.keys(missing);
     return labels.length === 0 ? '沒有缺漏' : `⚠️ 有缺漏：${labels.map(l => `${l} ${missing[l].length} 段`).join('、')}`;
   });
-  section('上次發佈', () => time('LAST_PUBLISH_AT'));
+  section('上次發佈', () => time('LAST_PUBLISH_AT') + (live && live.version ? `（版本 ${live.version}）` : ''));
+  section('送出檢查', () => {
+    const response = UrlFetchApp.fetch(WORKER_URL.replace('/form', '/submit'), { muteHttpExceptions: true });
+    const state = JSON.parse(response.getContentText());
+    if (!state.ready) return '⚠️ 伺服器端還沒設定好（Cloudflare 的 FIREBASE_SERVICE_ACCOUNT）';
+    return state.turnstile ? '伺服器檢查、機器人驗證都已啟用' : '⚠️ 還沒啟用機器人驗證（Cloudflare 的 TURNSTILE_SITE_KEY、TURNSTILE_SECRET_KEY）';
+  });
   lines.push('');
   section('雲端待匯入', () => {
     const response = callFirestore('submissions?pageSize=300&mask.fieldPaths=__name__', 'GET');
@@ -132,6 +140,8 @@ function menuSystemStatus() {
     const isLate = Date.now() - at > 26 * 60 * 60 * 1000;
     return time('LAST_AUTO_IMPORT_AT') + (isLate ? '\n⚠️ 超過一天沒有自動匯入，請檢查 Apps Script 的「觸發條件」和「執行項目」。' : '');
   });
+  const timeZone = SpreadsheetApp.getActiveSpreadsheet().getSpreadsheetTimeZone();
+  if (timeZone !== 'Asia/Taipei') lines.push(`⚠️ 試算表的時區是 ${timeZone}，回覆時間會顯示成當地時間。請到「檔案 → 設定」改成台北。`);
   lines.push('');
   section('發佈金鑰', () => props.getProperty(PUBLISH_KEY_PROPERTY) ? '已設定' : '⚠️ 沒有設定');
   section('程式版本', () => props.getProperty('SYNC_VERSION') || '沒有紀錄，請執行「檢查並更新程式」');
